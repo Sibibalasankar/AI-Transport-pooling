@@ -1,10 +1,11 @@
+import { useState } from "react";
 import { Link } from "react-router-dom";
 import StatusPill from "../components/StatusPill";
 import { MessageIcon, PhoneIcon, TrashIcon } from "../components/ActionIcons";
 import { useToast } from "../components/ToastContext";
 import { usePrototypeData } from "../data/PrototypeDataContext";
 import { useLanguage } from "../i18n/LanguageContext";
-import type { BookingStatus } from "../models";
+import type { Booking, BookingStatus } from "../models";
 import { formatDateTime, formatMoney } from "../utils/format";
 
 export default function BookingsPage() {
@@ -17,10 +18,47 @@ export default function BookingsPage() {
     users,
     vehicles,
     updateBookingStatus,
+    payBooking,
+    rateBooking,
     deleteBooking,
   } = usePrototypeData();
   const { showToast } = useToast();
   const { t } = useLanguage();
+  const [payingBooking, setPayingBooking] = useState<Booking | null>(null);
+  const [paymentMethod, setPaymentMethod] = useState<"upi" | "cash">("upi");
+  const [ratingBooking, setRatingBooking] = useState<Booking | null>(null);
+  const [ratingStars, setRatingStars] = useState(5);
+  const [ratingReview, setRatingReview] = useState("");
+
+  function printReceipt(booking: Booking) {
+    const journey = journeys.find((j) => j.id === booking.journeyId);
+    const load = loadRequests.find((l) => l.id === booking.loadRequestId);
+    const driver = users.find((u) => u.id === journey?.driverId);
+    const win = window.open("", "_blank", "width=640,height=720");
+    if (!win) {
+      showToast("Allow popups to view the printable receipt.", "error");
+      return;
+    }
+    win.document.write(`<!doctype html><html><head><title>Fieldfare Receipt ${booking.id.slice(-8)}</title>
+      <style>body{font-family:system-ui,sans-serif;padding:32px;color:#1b281e;max-width:560px;margin:auto}
+      h1{font-size:22px;margin:0 0 4px} .sub{color:#5d6c60;margin:0 0 24px;font-size:13px}
+      table{width:100%;border-collapse:collapse;margin-top:16px} td{padding:10px 0;border-bottom:1px solid #e4ebe2;font-size:14px}
+      td:last-child{text-align:right;font-weight:600} .total td{font-size:16px;border-top:2px solid #234d30;border-bottom:none;padding-top:14px}</style>
+      </head><body>
+      <h1>Fieldfare Transport Receipt</h1>
+      <p class="sub">Booking #${booking.id.slice(-8)} · ${formatDateTime(booking.requestedAt)}</p>
+      <table>
+        <tr><td>Route</td><td>${journey ? `${journey.route[0]} → ${journey.route[journey.route.length - 1]}` : "—"}</td></tr>
+        <tr><td>Produce</td><td>${load?.cargoLabel ?? "Agricultural cargo"}</td></tr>
+        <tr><td>Weight</td><td>${booking.weightKg} kg</td></tr>
+        <tr><td>Driver</td><td>${driver?.name ?? "Provider"}</td></tr>
+        <tr><td>Status</td><td>${booking.status.replace("_", " ")}</td></tr>
+        <tr><td>Payment</td><td>${booking.paymentStatus === "paid" ? `Paid (${(booking.paymentMethod ?? "upi").toUpperCase()})` : "Pending"}</td></tr>
+        <tr class="total"><td>Total Contribution</td><td>${formatMoney(booking.priceEstimate)}</td></tr>
+      </table>
+      <script>window.print();</script></body></html>`);
+    win.document.close();
+  }
 
   const visibleBookings =
     activeRole === "driver" && activeDriver
@@ -151,7 +189,32 @@ export default function BookingsPage() {
                 <div>
                   <span className="detail-label">Estimated contribution</span>
                   <strong>{formatMoney(booking.priceEstimate)}</strong>
+                  <span
+                    className="detail-label"
+                    style={{
+                      display: "block",
+                      marginTop: 4,
+                      color: booking.paymentStatus === "paid" ? "#234d30" : "#9a5b13",
+                    }}
+                  >
+                    {booking.paymentStatus === "paid"
+                      ? `Paid (${(booking.paymentMethod ?? "upi").toUpperCase()}) ✓`
+                      : "Payment pending"}
+                  </span>
                 </div>
+                {booking.deliveryOtp &&
+                  (booking.status === "accepted" || booking.status === "in_transit") && (
+                    <div>
+                      <span className="detail-label">Delivery PIN</span>
+                      <strong style={{ letterSpacing: 2 }}>{booking.deliveryOtp}</strong>
+                    </div>
+                  )}
+                {booking.rating && (
+                  <div>
+                    <span className="detail-label">Trip rating</span>
+                    <strong>{"★".repeat(booking.rating)} ({booking.rating}/5)</strong>
+                  </div>
+                )}
               </div>
               <div className="booking-bottom">
                 <span>
@@ -209,6 +272,46 @@ export default function BookingsPage() {
                   </button>
                 </div>
               )}
+              <div className="role-action-row">
+                {activeRole === "farmer" &&
+                  booking.paymentStatus !== "paid" &&
+                  (booking.status === "accepted" ||
+                    booking.status === "in_transit" ||
+                    booking.status === "completed") && (
+                    <button
+                      className="button"
+                      type="button"
+                      onClick={() => {
+                        setPaymentMethod("upi");
+                        setPayingBooking(booking);
+                      }}
+                    >
+                      Pay {formatMoney(booking.priceEstimate)}
+                    </button>
+                  )}
+                {activeRole === "farmer" &&
+                  booking.status === "completed" &&
+                  !booking.rating && (
+                    <button
+                      className="button button--quiet"
+                      type="button"
+                      onClick={() => {
+                        setRatingStars(5);
+                        setRatingReview("");
+                        setRatingBooking(booking);
+                      }}
+                    >
+                      Rate trip ★
+                    </button>
+                  )}
+                <button
+                  className="button button--quiet"
+                  type="button"
+                  onClick={() => printReceipt(booking)}
+                >
+                  Receipt
+                </button>
+              </div>
               {activeRole === "driver" && (
                 <div className="role-action-row">
                   {booking.status === "requested" && (
@@ -265,6 +368,164 @@ export default function BookingsPage() {
         Booking requests are saved in the shared database and remain pending
         until accepted by a provider.
       </p>
+
+      {payingBooking && (
+        <dialog
+          aria-labelledby="pay-modal-title"
+          className="profile-modal"
+          open
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setPayingBooking(null);
+          }}
+        >
+          <div className="profile-modal-header">
+            <div>
+              <p className="eyebrow">Settlement</p>
+              <h2 id="pay-modal-title">
+                Pay {formatMoney(payingBooking.priceEstimate)}
+              </h2>
+            </div>
+            <button
+              aria-label="Close payment modal"
+              className="profile-modal-close"
+              onClick={() => setPayingBooking(null)}
+              type="button"
+            >
+              ×
+            </button>
+          </div>
+          <div className="data-form">
+            <div className="field">
+              <label htmlFor="pay-method">Payment method</label>
+              <select
+                id="pay-method"
+                value={paymentMethod}
+                onChange={(e) =>
+                  setPaymentMethod(e.target.value as "upi" | "cash")
+                }
+              >
+                <option value="upi">UPI (GPay / PhonePe / Paytm)</option>
+                <option value="cash">Cash on pickup / delivery</option>
+              </select>
+            </div>
+            {paymentMethod === "upi" && (
+              <p className="muted-copy" style={{ margin: 0 }}>
+                UPI ID: <strong>fieldfare-pool@upi</strong> · Ref:{" "}
+                {payingBooking.id.slice(-8)}
+              </p>
+            )}
+            <div className="form-actions">
+              <button
+                className="button button--quiet"
+                onClick={() => setPayingBooking(null)}
+                type="button"
+              >
+                Cancel
+              </button>
+              <button
+                className="button"
+                type="button"
+                onClick={async () => {
+                  try {
+                    await payBooking(payingBooking.id, paymentMethod);
+                    showToast("Payment recorded.", "success");
+                    setPayingBooking(null);
+                  } catch (err) {
+                    showToast(
+                      err instanceof Error ? err.message : "Payment failed.",
+                      "error",
+                    );
+                  }
+                }}
+              >
+                Confirm payment
+              </button>
+            </div>
+          </div>
+        </dialog>
+      )}
+
+      {ratingBooking && (
+        <dialog
+          aria-labelledby="rate-modal-title"
+          className="profile-modal"
+          open
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setRatingBooking(null);
+          }}
+        >
+          <div className="profile-modal-header">
+            <div>
+              <p className="eyebrow">Feedback</p>
+              <h2 id="rate-modal-title">Rate completed trip</h2>
+            </div>
+            <button
+              aria-label="Close rating modal"
+              className="profile-modal-close"
+              onClick={() => setRatingBooking(null)}
+              type="button"
+            >
+              ×
+            </button>
+          </div>
+          <div className="data-form">
+            <div className="field">
+              <label htmlFor="rate-stars">Rating (1–5 stars)</label>
+              <select
+                id="rate-stars"
+                value={ratingStars}
+                onChange={(e) => setRatingStars(Number(e.target.value))}
+              >
+                <option value={5}>★★★★★ (5 - Excellent)</option>
+                <option value={4}>★★★★☆ (4 - Good)</option>
+                <option value={3}>★★★☆☆ (3 - Okay)</option>
+                <option value={2}>★★☆☆☆ (2 - Poor)</option>
+                <option value={1}>★☆☆☆☆ (1 - Very poor)</option>
+              </select>
+            </div>
+            <div className="field">
+              <label htmlFor="rate-review">Short review (optional)</label>
+              <input
+                id="rate-review"
+                placeholder="On time and careful with produce"
+                value={ratingReview}
+                onChange={(e) => setRatingReview(e.target.value)}
+              />
+            </div>
+            <div className="form-actions">
+              <button
+                className="button button--quiet"
+                onClick={() => setRatingBooking(null)}
+                type="button"
+              >
+                Cancel
+              </button>
+              <button
+                className="button"
+                type="button"
+                onClick={async () => {
+                  try {
+                    await rateBooking(
+                      ratingBooking.id,
+                      ratingStars,
+                      ratingReview,
+                    );
+                    showToast("Thank you for rating!", "success");
+                    setRatingBooking(null);
+                  } catch (err) {
+                    showToast(
+                      err instanceof Error ? err.message : "Could not submit rating.",
+                      "error",
+                    );
+                  }
+                }}
+              >
+                Submit rating
+              </button>
+            </div>
+          </div>
+        </dialog>
+      )}
     </div>
   );
 }

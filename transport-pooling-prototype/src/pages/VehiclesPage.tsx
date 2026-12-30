@@ -113,6 +113,7 @@ export default function VehiclesPage() {
       .map((feature) => feature.trim())
       .filter(Boolean);
     const status = String(data.get("status") ?? "active") as Vehicle["status"];
+    const rcNumber = String(data.get("rcNumber") ?? "").trim().toUpperCase();
 
     const payload = {
       registration: String(data.get("registration")).trim(),
@@ -121,6 +122,7 @@ export default function VehiclesPage() {
       cargoCategories: [cargoCategory],
       features,
       status,
+      ...(rcNumber ? { rcNumber } : {}),
       ...(photoDraft ? { photoUrl: photoDraft } : {}),
     };
 
@@ -318,8 +320,17 @@ export default function VehiclesPage() {
                 ) : null}
               </div>
             </div>
+            <div className="field">
+              <label htmlFor="vehicle-rc">RC / Permit Number (auto-verifies)</label>
+              <input
+                defaultValue={editingVehicle?.rcNumber ?? ""}
+                id="vehicle-rc"
+                name="rcNumber"
+                placeholder="e.g. TN49RC2026"
+              />
+            </div>
             <p className="form-owner">
-              Added vehicles start unverified until reviewed by an operator.
+              Enter a valid RC number (6+ chars) to mark this vehicle verified.
             </p>
             <div className="form-actions">
               <button
@@ -377,6 +388,12 @@ export default function VehiclesPage() {
                   <span>Current status</span>
                   <strong className="capitalize">{vehicle.status}</strong>
                 </div>
+                {vehicle.rcNumber && (
+                  <div>
+                    <span>RC Number</span>
+                    <strong>{vehicle.rcNumber}</strong>
+                  </div>
+                )}
               </div>
               <div className="ride-details">
                 {vehicle.cargoCategories.map((category) => (

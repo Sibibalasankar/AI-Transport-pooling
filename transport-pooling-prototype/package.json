@@ -9,7 +9,8 @@
     "preview": "vite preview",
     "api": "tsx server/index.ts",
     "seed:db": "tsx server/seed.ts",
-    "build:api": "tsc --noEmit -p tsconfig.server.json"
+    "build:api": "tsc --noEmit -p tsconfig.server.json",
+    "test": "tsx --test server/ai.test.ts"
   },
   "dependencies": {
     "cors": "^2.8.6",

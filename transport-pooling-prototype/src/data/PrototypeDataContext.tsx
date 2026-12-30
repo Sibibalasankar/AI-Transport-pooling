@@ -85,6 +85,8 @@ interface PrototypeDataContextValue extends BootstrapData {
     options?: { weightKg?: number; loadRequestId?: string },
   ) => Promise<void>;
   updateBookingStatus: (bookingId: string, status: BookingStatus) => Promise<void>;
+  payBooking: (bookingId: string, method: "upi" | "cash") => Promise<void>;
+  rateBooking: (bookingId: string, rating: number, review?: string) => Promise<void>;
   deleteBooking: (bookingId: string) => Promise<void>;
   updateTracking: (
     bookingId: string,
@@ -312,6 +314,20 @@ export function PrototypeDataProvider({ children }: { children: ReactNode }) {
           await request<Booking>(`/bookings/${encodeURIComponent(bookingId)}`, {
             method: "PATCH",
             body: JSON.stringify({ status }),
+          });
+          await reload();
+        },
+        payBooking: async (bookingId, method) => {
+          await request<Booking>(`/bookings/${encodeURIComponent(bookingId)}/pay`, {
+            method: "POST",
+            body: JSON.stringify({ method }),
+          });
+          await reload();
+        },
+        rateBooking: async (bookingId, rating, review) => {
+          await request<Booking>(`/bookings/${encodeURIComponent(bookingId)}/rate`, {
+            method: "POST",
+            body: JSON.stringify({ rating, review }),
           });
           await reload();
         },

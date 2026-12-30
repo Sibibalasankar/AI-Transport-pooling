@@ -37,6 +37,10 @@ export default function JourneyCard({
           <span>{formatDate(journey.departureAt)}</span>
           <span>{formatTime(journey.departureAt)}</span>
           <span>{journey.route.length} route stops</span>
+          {journey.recurringDays && journey.recurringDays.length > 0 && (
+            <span>Repeats: {journey.recurringDays.join(", ")}</span>
+          )}
+          {journey.rating > 0 && <span>★ {journey.rating.toFixed(1)}</span>}
         </div>
         <div className="journey-meta">
           <span>{vehicle?.vehicleType ?? "Vehicle details pending"}</span>
