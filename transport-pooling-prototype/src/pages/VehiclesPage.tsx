@@ -8,7 +8,7 @@ export default function VehiclesPage() {
   const [showForm, setShowForm] = useState(false);
   const [notice, setNotice] = useState("");
 
-  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = event.currentTarget;
     const data = new FormData(form);
@@ -18,19 +18,23 @@ export default function VehiclesPage() {
       .map((feature) => feature.trim())
       .filter(Boolean);
 
-    addVehicle({
-      registration: String(data.get("registration")).trim(),
-      vehicleType: String(data.get("vehicleType")),
-      payloadKg: Number(data.get("payloadKg")),
-      cargoCategories: [cargoCategory],
-      features,
-      status: "active",
-    });
-    form.reset();
-    setShowForm(false);
-    setNotice(
-      "Vehicle added to this prototype. It is unverified and unavailable for real bookings.",
-    );
+    try {
+      await addVehicle({
+        registration: String(data.get("registration")).trim(),
+        vehicleType: String(data.get("vehicleType")),
+        payloadKg: Number(data.get("payloadKg")),
+        cargoCategories: [cargoCategory],
+        features,
+        status: "active",
+      });
+      form.reset();
+      setShowForm(false);
+      setNotice("Vehicle saved. It will remain unverified until reviewed.");
+    } catch (error) {
+      setNotice(
+        error instanceof Error ? error.message : "Could not save this vehicle.",
+      );
+    }
   }
 
   return (
@@ -173,8 +177,8 @@ export default function VehiclesPage() {
         })}
       </div>
       <p className="prototype-note">
-        Vehicle records are sample data; verification badges do not represent
-        real-world checks.
+        Vehicle records are stored in Fieldfare. Verification badges require
+        review and do not represent third-party checks.
       </p>
     </div>
   );

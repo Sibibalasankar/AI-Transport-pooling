@@ -38,12 +38,16 @@ export default function FindTransportPage() {
     [cargo, destination, journeys, pickup],
   );
 
-  function handleRequest(journey: Journey) {
-    createBooking(journey);
-    setRequestedJourneyIds((current) => [...current, journey.id]);
-    setNotice(
-      "A sample request was added to Bookings. The provider has not been contacted and the trip is not confirmed.",
-    );
+  async function handleRequest(journey: Journey) {
+    try {
+      await createBooking(journey);
+      setRequestedJourneyIds((current) => [...current, journey.id]);
+      setNotice("Booking request saved. It is pending provider acceptance.");
+    } catch (error) {
+      setNotice(
+        error instanceof Error ? error.message : "Could not request this journey.",
+      );
+    }
   }
 
   return (
@@ -128,8 +132,7 @@ export default function FindTransportPage() {
         )}
       </div>
       <p className="prototype-note">
-        Routes, capacity, driver details, and estimated contributions are
-        illustrative sample data.
+        Routes and booking requests are shared through the Fieldfare database.
       </p>
     </div>
   );

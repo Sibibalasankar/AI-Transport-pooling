@@ -9,7 +9,7 @@ export default function LoadsPage() {
   const [showForm, setShowForm] = useState(false);
   const [createdNotice, setCreatedNotice] = useState("");
 
-  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = event.currentTarget;
     const data = new FormData(form);
@@ -17,20 +17,24 @@ export default function LoadsPage() {
     const weightKg = Number(data.get("weightKg"));
     const budget = Number(data.get("budget"));
 
-    createLoad({
-      pickup: String(data.get("pickup")).trim(),
-      destination: String(data.get("destination")).trim(),
-      cargoCategory,
-      cargoLabel: String(data.get("cargoLabel")).trim(),
-      weightKg,
-      requestedDate: new Date(`${data.get("requestedDate")}T12:00:00`).toISOString(),
-      budget,
-    });
-    form.reset();
-    setShowForm(false);
-    setCreatedNotice(
-      "Load request added to your list. It has not been shared with providers.",
-    );
+    try {
+      await createLoad({
+        pickup: String(data.get("pickup")).trim(),
+        destination: String(data.get("destination")).trim(),
+        cargoCategory,
+        cargoLabel: String(data.get("cargoLabel")).trim(),
+        weightKg,
+        requestedDate: new Date(`${data.get("requestedDate")}T12:00:00`).toISOString(),
+        budget,
+      });
+      form.reset();
+      setShowForm(false);
+      setCreatedNotice("Load request saved.");
+    } catch (error) {
+      setCreatedNotice(
+        error instanceof Error ? error.message : "Could not save this load.",
+      );
+    }
   }
 
   return (
@@ -176,8 +180,7 @@ export default function LoadsPage() {
         </table>
       </div>
       <p className="prototype-note">
-        New requests are saved in this browser session only. They are not sent
-        to a transport provider.
+        Load requests are saved to the shared Fieldfare database.
       </p>
     </div>
   );

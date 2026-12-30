@@ -37,7 +37,7 @@ export default function ProfilePage() {
             <p className="eyebrow">Account information</p>
             <h2 id="details-title">Contact and region</h2>
           </div>
-          <span className="sample-label">Sample account</span>
+          <span className="sample-label">Database profile</span>
         </div>
         <dl className="profile-grid">
           <div>
@@ -59,8 +59,8 @@ export default function ProfilePage() {
         </dl>
       </section>
       <p className="prototype-note">
-        Profile details are static sample data and are not linked to an account
-        or identity verification service.
+        This starter profile is stored in the shared database. Identity checks
+        are not connected to an external verification service.
       </p>
     </div>
   );

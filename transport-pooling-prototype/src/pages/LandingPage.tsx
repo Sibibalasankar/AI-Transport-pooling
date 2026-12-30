@@ -32,7 +32,7 @@ const steps = [
   {
     number: "02",
     title: "Find shared transport",
-    description: "Browse sample journeys with available space and clear rates.",
+    description: "Browse available journeys, spare capacity, and estimated rates.",
   },
   {
     number: "03",

@@ -1,20 +1,20 @@
 # Fieldfare mobile app
 
-The native companion app is built with Expo and React Native. It includes a
-welcome screen, a local-only mobile/OTP sign-in flow, and Home, Find, Trips,
-and Profile tabs.
+The Expo app uses the shared Fieldfare API for saved profile, journey,
+booking, vehicle, load, and tracking records. The API and database setup are
+documented in [`../README.md`](../README.md).
 
 ## Start the app
+
+Copy `.env.example` to `.env` and set `EXPO_PUBLIC_API_URL`. For a physical
+device, use the computer's LAN IP address instead of `localhost`. Start the
+API from the parent project before starting Expo:
 
 ```sh
 npm install
 npm start
 ```
 
-Use the Expo Go app to scan the terminal QR code, or run `npm run ios` /
-`npm run android` when the corresponding simulator or device tooling is ready.
-`npm run web` starts the optional browser preview.
-
-The OTP is generated locally and printed in the development console. No SMS is
-sent. Routes, prices, bookings, and profile details are sample data; requests
-do not contact providers or create real bookings.
+OTP is still demo-only and no SMS is sent. Tracking coordinates are stored
+illustrations, not live GPS. Do not use the unauthenticated starter API with
+real user data or expose it as a production service.

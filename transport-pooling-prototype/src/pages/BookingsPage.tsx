@@ -86,8 +86,8 @@ export default function BookingsPage() {
         })}
       </div>
       <p className="prototype-note">
-        Booking actions in this prototype do not contact providers or reserve
-        vehicle capacity.
+        Booking requests are saved in the shared database and remain pending
+        until accepted by a provider.
       </p>
     </div>
   );

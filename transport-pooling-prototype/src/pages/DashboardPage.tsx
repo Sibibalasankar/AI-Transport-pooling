@@ -2,8 +2,12 @@ import { Link } from "react-router-dom";
 import StatusPill from "../components/StatusPill";
 import { usePrototypeData } from "../data/PrototypeDataContext";
 import type { BookingStatus, CargoCategory } from "../models";
-import { cargoLabel } from "../data/mock-data";
-import { formatDateTime, formatMoney, statusLabel } from "../utils/format";
+import {
+  cargoLabel,
+  formatDateTime,
+  formatMoney,
+  statusLabel,
+} from "../utils/format";
 
 const cargoCategories: CargoCategory[] = [
   "vegetables",
@@ -207,7 +211,7 @@ export default function DashboardPage() {
         <article className="metric-card">
           <span className="metric-label">Space on nearby routes</span>
           <strong>{availableCapacity.toLocaleString("en-IN")} kg</strong>
-          <span className="metric-footnote">Across open sample journeys</span>
+          <span className="metric-footnote">Across open journeys</span>
         </article>
         <article className="metric-card metric-card--highlight">
           <span className="metric-label">Your farm</span>
@@ -278,8 +282,7 @@ export default function DashboardPage() {
         </section>
       </div>
       <p className="prototype-note">
-        Overview values are based on sample data and local prototype actions;
-        they do not represent live bookings or provider availability.
+        Overview values are calculated from the saved Fieldfare records.
       </p>
     </div>
   );

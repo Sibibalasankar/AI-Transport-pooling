@@ -4,29 +4,37 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import FieldfareBrand from '@/src/components/FieldfareBrand';
 import FieldfareButton from '@/src/components/FieldfareButton';
+import { useFieldfareData } from '@/src/data/FieldfareDataContext';
 import { colors } from '@/src/theme';
 
 export default function ProfileScreen() {
+  const { data } = useFieldfareData();
+  const farmer = data.currentFarmer;
+  const initials = farmer.name
+    .split(' ')
+    .map((part) => part[0])
+    .join('');
+
   return (
     <SafeAreaView style={styles.safeArea} edges={['top']}>
       <ScrollView contentContainerStyle={styles.content}>
         <FieldfareBrand />
         <Text style={styles.title}>Your profile</Text>
-        <Text style={styles.subtitle}>Farmer account · Sample profile</Text>
+        <Text style={styles.subtitle}>Farmer account</Text>
 
         <View style={styles.profileCard}>
           <View style={styles.avatar}>
-            <Text style={styles.avatarText}>HS</Text>
+            <Text style={styles.avatarText}>{initials}</Text>
           </View>
-          <Text style={styles.name}>Hariharan S</Text>
-          <Text style={styles.farm}>Green Valley Farm</Text>
-          <Text style={styles.location}>Thanjavur, Tamil Nadu</Text>
+          <Text style={styles.name}>{farmer.name}</Text>
+          <Text style={styles.farm}>{farmer.farmName}</Text>
+          <Text style={styles.location}>{farmer.homeRegion}, Tamil Nadu</Text>
         </View>
 
         <View style={styles.detailsCard}>
-          <Detail label="Mobile number" value="+91 98765 43210" />
-          <Detail label="Account type" value="Farmer" />
-          <Detail label="Member since" value="Sample account" />
+          <Detail label="Mobile number" value={farmer.phone} />
+          <Detail label="Account type" value={farmer.role} />
+          <Detail label="Verification" value={farmer.verified ? 'Verified' : 'Not verified'} />
         </View>
 
         <FieldfareButton
@@ -35,7 +43,7 @@ export default function ProfileScreen() {
           variant="secondary"
         />
         <Text style={styles.note}>
-          This mobile prototype stores no account or booking data.
+          Profile information is loaded from the shared Fieldfare database.
         </Text>
       </ScrollView>
     </SafeAreaView>

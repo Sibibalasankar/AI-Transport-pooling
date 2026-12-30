@@ -2588,6 +2588,33 @@ dialog::backdrop {
   animation: loading-enter 240ms ease-out both;
 }
 
+.data-connection-state {
+  display: grid;
+  min-height: 100vh;
+  align-content: center;
+  justify-items: center;
+  gap: 12px;
+  padding: 28px;
+  color: var(--ink);
+  text-align: center;
+}
+
+.data-connection-state p {
+  max-width: 520px;
+  color: var(--muted);
+}
+
+.data-connection-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 10px 24px;
+  color: #793c22;
+  background: #fff3e8;
+  font-size: 13px;
+}
+
 .loading-symbol {
   display: flex;
   align-items: center;

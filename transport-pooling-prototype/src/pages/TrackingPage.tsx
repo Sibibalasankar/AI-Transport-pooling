@@ -171,8 +171,8 @@ export default function TrackingPage() {
             <p className="eyebrow">Trip tracking</p>
             <h1>No trip to track</h1>
             <p className="intro-copy">
-              Tracking is available for the sample trip currently marked in
-              transit.
+              Tracking is available for a booking marked in transit with a
+              stored route update.
             </p>
           </div>
         </div>

@@ -8,17 +8,25 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { useFieldfareData } from '@/src/data/FieldfareDataContext';
 import { colors } from '@/src/theme';
 
-const stops = [
-  { place: 'Madurai', note: 'Pickup complete', state: 'complete' },
-  { place: 'Dindigul', note: 'Passed', state: 'complete' },
-  { place: 'Tiruchirappalli', note: 'Passed', state: 'complete' },
-  { place: 'Near Villupuram', note: 'Current sample location', state: 'current' },
-  { place: 'Chennai', note: 'Estimated arrival · 1 hr 45 min', state: 'upcoming' },
-] as const;
-
 export default function TrackingScreen() {
+  const { data } = useFieldfareData();
+  const booking = data.bookings.find((item) => item.status === 'in_transit');
+  const update = data.trackingUpdates.find(
+    (item) => item.bookingId === booking?.id,
+  );
+  const journey = data.journeys.find((item) => item.id === booking?.journeyId);
+  const load = data.loadRequests.find((item) => item.id === booking?.loadRequestId);
+  const driver = data.users.find((item) => item.id === journey?.driverId);
+  const vehicle = data.vehicles.find((item) => item.id === journey?.vehicleId);
+  const currentStopIndex = update
+    ? Math.min(
+        update.routeLabels.length - 1,
+        Math.floor((update.progressPercent / 100) * update.routeLabels.length),
+      )
+    : -1;
   const firstWave = useRef(new Animated.Value(0)).current;
   const secondWave = useRef(new Animated.Value(0)).current;
 
@@ -92,17 +100,31 @@ export default function TrackingScreen() {
     ],
   };
 
+  if (!booking || !update || !journey) {
+    return (
+      <SafeAreaView style={styles.safeArea} edges={['top']}>
+        <ScrollView contentContainerStyle={styles.content}>
+          <Text style={styles.eyebrow}>TRIP UPDATES</Text>
+          <Text style={styles.title}>No trip to track</Text>
+          <Text style={styles.subtitle}>
+            Tracking details appear when a booking has an in-transit update.
+          </Text>
+        </ScrollView>
+      </SafeAreaView>
+    );
+  }
+
   return (
     <SafeAreaView style={styles.safeArea} edges={['top']}>
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
         <Text style={styles.eyebrow}>TRIP UPDATES</Text>
         <Text style={styles.title}>Live tracking</Text>
         <Text style={styles.subtitle}>
-          Follow the sample journey from Madurai to Chennai.
+          Follow the trip from {journey.route[0]} to {journey.route[journey.route.length - 1]}.
         </Text>
 
         <View
-          accessibilityLabel="Schematic route from Madurai to Chennai, currently near Villupuram"
+          accessibilityLabel={`Schematic route from ${journey.route[0]} to ${journey.route[journey.route.length - 1]}, currently ${update.currentArea}`}
           style={styles.map}
         >
           <View style={[styles.fieldPatch, styles.fieldPatchOne]} />
@@ -118,7 +140,7 @@ export default function TrackingScreen() {
 
           <View style={[styles.mapStop, styles.pickupStop]}>
             <View style={styles.mapStopDot} />
-            <Text style={styles.mapStopText}>Madurai</Text>
+            <Text style={styles.mapStopText}>{journey.route[0]}</Text>
           </View>
           <View style={[styles.mapStop, styles.currentStop]}>
             <View style={styles.currentMarkerWrap}>
@@ -134,11 +156,11 @@ export default function TrackingScreen() {
                 <Text style={styles.vehicleMarkerText}>▰</Text>
               </Animated.View>
             </View>
-            <Text style={styles.currentLabel}>Near Villupuram</Text>
+            <Text style={styles.currentLabel}>{update.currentArea}</Text>
           </View>
           <View style={[styles.mapStop, styles.destinationStop]}>
             <View style={[styles.mapStopDot, styles.destinationDot]} />
-            <Text style={styles.mapStopText}>Chennai</Text>
+            <Text style={styles.mapStopText}>{journey.route[journey.route.length - 1]}</Text>
           </View>
           <Text style={styles.mapCaption}>Illustrative route · not to scale</Text>
         </View>
@@ -149,19 +171,19 @@ export default function TrackingScreen() {
               <View style={styles.transitDot} />
               <Text style={styles.transitText}>IN TRANSIT</Text>
             </View>
-            <Text style={styles.progressLabel}>76% complete</Text>
+            <Text style={styles.progressLabel}>{update.progressPercent}% complete</Text>
           </View>
           <View style={styles.progressTrack}>
-            <View style={styles.progressFill} />
+            <View style={[styles.progressFill, { width: `${update.progressPercent}%` }]} />
           </View>
           <View style={styles.etaRow}>
             <View>
               <Text style={styles.detailLabel}>CURRENT AREA</Text>
-              <Text style={styles.detailValue}>Near Villupuram</Text>
+              <Text style={styles.detailValue}>{update.currentArea}</Text>
             </View>
             <View style={styles.etaBlock}>
               <Text style={styles.detailLabel}>ESTIMATED ARRIVAL</Text>
-              <Text style={styles.etaValue}>About 1 hr 45 min</Text>
+              <Text style={styles.etaValue}>{update.eta}</Text>
             </View>
           </View>
         </View>
@@ -170,22 +192,26 @@ export default function TrackingScreen() {
           <View style={styles.tripHeading}>
             <View>
               <Text style={styles.tripEyebrow}>YOUR CARGO</Text>
-              <Text style={styles.tripTitle}>Bananas · 250 kg</Text>
+              <Text style={styles.tripTitle}>
+                {load?.cargoLabel ?? 'Produce'} · {booking.weightKg.toLocaleString('en-IN')} kg
+              </Text>
             </View>
-            <Text style={styles.tripPrice}>₹1,450</Text>
+            <Text style={styles.tripPrice}>₹{booking.priceEstimate.toLocaleString('en-IN')}</Text>
           </View>
           <View style={styles.tripDivider} />
           <Text style={styles.driverLabel}>PROVIDER</Text>
-          <Text style={styles.driverValue}>A. Prakash · Refrigerated van</Text>
+          <Text style={styles.driverValue}>
+            {driver?.name ?? 'Provider'} · {vehicle?.vehicleType ?? 'Vehicle details pending'}
+          </Text>
         </View>
 
         <Text style={styles.timelineTitle}>Journey stops</Text>
         <View style={styles.timeline}>
-          {stops.map((stop, index) => {
-            const isCurrent = stop.state === 'current';
-            const isComplete = stop.state === 'complete';
+          {update.routeLabels.map((place, index) => {
+            const isCurrent = index === currentStopIndex;
+            const isComplete = index < currentStopIndex;
             return (
-              <View key={stop.place} style={styles.timelineRow}>
+              <View key={`${place}-${index}`} style={styles.timelineRow}>
                 <View style={styles.timelineRail}>
                   <View
                     style={[
@@ -194,7 +220,7 @@ export default function TrackingScreen() {
                       isCurrent && styles.timelineDotCurrent,
                     ]}
                   />
-                  {index < stops.length - 1 ? (
+                  {index < update.routeLabels.length - 1 ? (
                     <View
                       style={[
                         styles.timelineLine,
@@ -205,17 +231,24 @@ export default function TrackingScreen() {
                 </View>
                 <View style={styles.timelineCopy}>
                   <Text style={[styles.stopName, isCurrent && styles.currentStopName]}>
-                    {stop.place}
+                    {isCurrent ? update.currentArea : place}
                   </Text>
-                  <Text style={styles.stopNote}>{stop.note}</Text>
+                  <Text style={styles.stopNote}>
+                    {isCurrent
+                      ? 'Current reported location'
+                      : isComplete
+                        ? 'Passed'
+                        : index === update.routeLabels.length - 1
+                          ? `Estimated arrival · ${update.eta}`
+                          : 'Upcoming stop'}
+                  </Text>
                 </View>
               </View>
             );
           })}
         </View>
         <Text style={styles.disclaimer}>
-          Tracking is illustrative sample data, not live GPS. No provider is
-          contacted by this prototype.
+          Saved tracking details are illustrative only; they are not updated by live GPS.
         </Text>
       </ScrollView>
     </SafeAreaView>

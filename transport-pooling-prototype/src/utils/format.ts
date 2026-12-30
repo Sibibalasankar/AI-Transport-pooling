@@ -45,3 +45,13 @@ export function getFutureDateInputValue(dayOffset: number): string {
 export function statusLabel(status: string): string {
   return status.replaceAll("_", " ");
 }
+
+export function cargoLabel(category: string): string {
+  const labels: Record<string, string> = {
+    vegetables: "Vegetables",
+    grains: "Grains",
+    fruit: "Fruit",
+    mixed: "Mixed produce",
+  };
+  return labels[category] ?? category;
+}

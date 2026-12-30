@@ -9,7 +9,7 @@ export default function ProviderJourneysPage() {
   const [showForm, setShowForm] = useState(false);
   const [notice, setNotice] = useState("");
 
-  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = event.currentTarget;
     const data = new FormData(form);
@@ -20,24 +20,27 @@ export default function ProviderJourneysPage() {
     );
     const arrivalAt = new Date(departureAt.getTime() + 4 * 60 * 60 * 1000);
 
-    publishJourney({
-      vehicleId: String(data.get("vehicleId")),
-      route: [
-        String(data.get("origin")).trim(),
-        String(data.get("destination")).trim(),
-      ],
-      departureAt: departureAt.toISOString(),
-      arrivalAt: arrivalAt.toISOString(),
-      capacityKg,
-      remainingCapacityKg: capacityKg,
-      cargoCategories: [cargoCategory],
-      priceEstimate: Number(data.get("priceEstimate")),
-    });
-    form.reset();
-    setShowForm(false);
-    setNotice(
-      "Journey added to this page. It is not visible to real farmers.",
-    );
+    try {
+      await publishJourney({
+        vehicleId: String(data.get("vehicleId")),
+        route: [
+          String(data.get("origin")).trim(),
+          String(data.get("destination")).trim(),
+        ],
+        departureAt: departureAt.toISOString(),
+        arrivalAt: arrivalAt.toISOString(),
+        capacityKg,
+        cargoCategories: [cargoCategory],
+        priceEstimate: Number(data.get("priceEstimate")),
+      });
+      form.reset();
+      setShowForm(false);
+      setNotice("Journey saved and shared with Fieldfare users.");
+    } catch (error) {
+      setNotice(
+        error instanceof Error ? error.message : "Could not save this journey.",
+      );
+    }
   }
 
   return (

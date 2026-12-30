@@ -7,19 +7,41 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import FieldfareBrand from '@/src/components/FieldfareBrand';
 import FieldfareButton from '@/src/components/FieldfareButton';
 import JourneyCard from '@/src/components/JourneyCard';
+import { useFieldfareData } from '@/src/data/FieldfareDataContext';
 import { colors } from '@/src/theme';
 
-const weeklyLoads = [
-  { day: 'M', kg: 160 },
-  { day: 'T', kg: 240 },
-  { day: 'W', kg: 180 },
-  { day: 'T', kg: 360 },
-  { day: 'F', kg: 310 },
-  { day: 'S', kg: 430 },
-  { day: 'S', kg: 270 },
-];
-
 export default function HomeScreen() {
+  const { data } = useFieldfareData();
+  const weeklyLoads = Array.from({ length: 7 }, (_, index) => {
+    const date = new Date();
+    date.setDate(date.getDate() + index);
+    const dateKey = date.toDateString();
+    return {
+      day: date.toLocaleDateString('en-IN', { weekday: 'narrow' }),
+      kg: data.loadRequests
+        .filter((load) => new Date(load.requestedDate).toDateString() === dateKey)
+        .reduce((total, load) => total + load.weightKg, 0),
+    };
+  });
+  const maxDailyLoad = Math.max(1, ...weeklyLoads.map((item) => item.kg));
+  const highestDailyLoad = Math.max(0, ...weeklyLoads.map((item) => item.kg));
+  const availableJourneys = data.journeys.filter(
+    (journey) => journey.status === 'open',
+  );
+  const acceptedBookings = data.bookings.filter(
+    (booking) => booking.status === 'accepted',
+  ).length;
+  const transitBookings = data.bookings.filter(
+    (booking) => booking.status === 'in_transit',
+  ).length;
+  const requestedBookings = data.bookings.filter(
+    (booking) => booking.status === 'requested',
+  ).length;
+  const totalBookings = data.bookings.length;
+  const bookingPercent = (count: number) =>
+    totalBookings ? `${(count / totalBookings) * 100}%` : '0%';
+  const suggestedJourney = availableJourneys[0];
+
   return (
     <SafeAreaView style={styles.safeArea} edges={['top']}>
       <StatusBar style="dark" />
@@ -36,35 +58,37 @@ export default function HomeScreen() {
           </Pressable>
         </View>
 
-        <Text style={styles.greeting}>Good morning, Hariharan S</Text>
+        <Text style={styles.greeting}>
+          Good morning, {data.currentFarmer.name.split(' ')[0]}
+        </Text>
         <Text style={styles.subtitle}>Where should your harvest go today?</Text>
 
         <View style={styles.sectionHeading}>
           <Text style={styles.sectionTitle}>Quick stats</Text>
-          <Text style={styles.sampleLabel}>SAMPLE</Text>
+          <Text style={styles.sampleLabel}>SAVED DATA</Text>
         </View>
         <View style={styles.statsRow}>
           <View style={styles.statCard}>
-            <Text style={styles.statValue}>03</Text>
+            <Text style={styles.statValue}>{data.loadRequests.length.toString().padStart(2, '0')}</Text>
             <Text style={styles.statLabel}>Loads</Text>
           </View>
           <View style={styles.statCard}>
-            <Text style={styles.statValue}>02</Text>
+            <Text style={styles.statValue}>{data.bookings.length.toString().padStart(2, '0')}</Text>
             <Text style={styles.statLabel}>Bookings</Text>
           </View>
           <View style={styles.statCard}>
-            <Text style={styles.statValue}>03</Text>
+            <Text style={styles.statValue}>{availableJourneys.length.toString().padStart(2, '0')}</Text>
             <Text style={styles.statLabel}>Open rides</Text>
           </View>
         </View>
 
         <View style={styles.sectionHeading}>
-          <Text style={styles.sectionTitle}>Weekly load volume</Text>
-          <Text style={styles.sampleLabel}>KG · SAMPLE</Text>
+          <Text style={styles.sectionTitle}>Upcoming load volume</Text>
+          <Text style={styles.sampleLabel}>KG · NEXT 7 DAYS</Text>
         </View>
         <View style={styles.chartCard}>
           <View style={styles.chartMetricRow}>
-            <Text style={styles.chartMetric}>430 kg</Text>
+            <Text style={styles.chartMetric}>{highestDailyLoad} kg</Text>
             <Text style={styles.chartCaption}>Highest day</Text>
           </View>
           <View style={styles.barChart}>
@@ -75,7 +99,7 @@ export default function HomeScreen() {
                   <View
                     style={[
                       styles.barFill,
-                      { height: `${(item.kg / 450) * 100}%` },
+                      { height: `${(item.kg / maxDailyLoad) * 100}%` },
                     ]}
                   />
                 </View>
@@ -87,25 +111,41 @@ export default function HomeScreen() {
 
         <View style={styles.sectionHeading}>
           <Text style={styles.sectionTitle}>Booking status</Text>
-          <Text style={styles.sampleLabel}>2 TOTAL</Text>
+          <Text style={styles.sampleLabel}>{totalBookings} TOTAL</Text>
         </View>
         <View style={styles.chartCard}>
           <View style={styles.stackedBar}>
-            <View style={styles.acceptedSegment} />
-            <View style={styles.transitSegment} />
+            <View
+              style={[
+                styles.acceptedSegment,
+                { width: bookingPercent(acceptedBookings) },
+              ]}
+            />
+            <View
+              style={[
+                styles.transitSegment,
+                { width: bookingPercent(transitBookings) },
+              ]}
+            />
+            <View
+              style={[
+                styles.requestedSegment,
+                { width: bookingPercent(requestedBookings) },
+              ]}
+            />
           </View>
           <View style={styles.statusLegend}>
             <View style={styles.legendItem}>
               <View style={[styles.legendDot, styles.acceptedDot]} />
-              <Text style={styles.legendText}>Accepted · 1</Text>
+              <Text style={styles.legendText}>Accepted · {acceptedBookings}</Text>
             </View>
             <View style={styles.legendItem}>
               <View style={[styles.legendDot, styles.transitDot]} />
-              <Text style={styles.legendText}>In transit · 1</Text>
+              <Text style={styles.legendText}>In transit · {transitBookings}</Text>
             </View>
             <View style={styles.legendItem}>
               <View style={[styles.legendDot, styles.requestedDot]} />
-              <Text style={styles.legendText}>Requested · 0</Text>
+              <Text style={styles.legendText}>Requested · {requestedBookings}</Text>
             </View>
           </View>
         </View>
@@ -140,18 +180,22 @@ export default function HomeScreen() {
             variant="secondary"
           />
         </View>
-        <JourneyCard
-          from="Thanjavur"
-          to="Chennai"
-          time="Tomorrow · 6:30 AM"
-          capacity="450 kg available"
-          price="₹1,200 estimate"
-          actionLabel="View"
-          onAction={() => router.push('/(tabs)/find')}
-        />
-        <Text style={styles.disclaimer}>
-          Sample routes and prices only. No real bookings are made.
-        </Text>
+        {suggestedJourney ? (
+          <JourneyCard
+            from={suggestedJourney.route[0]}
+            to={suggestedJourney.route[suggestedJourney.route.length - 1]}
+            time={new Date(suggestedJourney.departureAt).toLocaleString('en-IN', {
+              dateStyle: 'medium',
+              timeStyle: 'short',
+            })}
+            capacity={`${suggestedJourney.remainingCapacityKg.toLocaleString('en-IN')} kg available`}
+            price={`₹${suggestedJourney.priceEstimate.toLocaleString('en-IN')} estimate`}
+            actionLabel="View"
+            onAction={() => router.push('/(tabs)/find')}
+          />
+        ) : (
+          <Text style={styles.disclaimer}>No open journeys are currently listed.</Text>
+        )}
       </ScrollView>
     </SafeAreaView>
   );
@@ -356,12 +400,14 @@ const styles = StyleSheet.create({
     borderRadius: 7,
   },
   acceptedSegment: {
-    width: '50%',
     backgroundColor: colors.green,
   },
   transitSegment: {
-    width: '50%',
     backgroundColor: '#d29440',
+  },
+  requestedSegment: {
+    height: '100%',
+    backgroundColor: '#c9d2c8',
   },
   statusLegend: {
     flexDirection: 'row',

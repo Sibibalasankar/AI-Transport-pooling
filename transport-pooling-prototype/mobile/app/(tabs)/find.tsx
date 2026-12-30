@@ -4,53 +4,48 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import FieldfareButton from '@/src/components/FieldfareButton';
 import JourneyCard from '@/src/components/JourneyCard';
+import { useFieldfareData } from '@/src/data/FieldfareDataContext';
 import { colors } from '@/src/theme';
 
-const journeys = [
-  {
-    from: 'Thanjavur',
-    to: 'Chennai',
-    time: 'Tomorrow · 6:30 AM',
-    capacity: '450 kg available',
-    price: '₹1,200 estimate',
-  },
-  {
-    from: 'Kumbakonam',
-    to: 'Tiruchirappalli',
-    time: 'Tomorrow · 8:00 AM',
-    capacity: '700 kg available',
-    price: '₹800 estimate',
-  },
-  {
-    from: 'Madurai',
-    to: 'Chennai',
-    time: 'In 2 days · 5:00 AM',
-    capacity: '300 kg available',
-    price: '₹1,450 estimate',
-  },
-];
-
 export default function FindScreen() {
+  const { data, createBooking } = useFieldfareData();
   const [origin, setOrigin] = useState('');
   const [destination, setDestination] = useState('');
   const [hasSearched, setHasSearched] = useState(false);
+  const [requestingId, setRequestingId] = useState('');
 
-  const visibleJourneys = journeys.filter((journey) => {
-    if (!hasSearched) return true;
-    const matchesOrigin =
-      !origin.trim() ||
-      journey.from.toLowerCase().includes(origin.trim().toLowerCase());
-    const matchesDestination =
-      !destination.trim() ||
-      journey.to.toLowerCase().includes(destination.trim().toLowerCase());
-    return matchesOrigin && matchesDestination;
+  const visibleJourneys = data.journeys.filter((journey) => {
+    if (journey.status !== 'open') return false;
+    const pickup = origin.trim().toLowerCase();
+    const dropoff = destination.trim().toLowerCase();
+    const pickupIndex = pickup
+      ? journey.route.findIndex((stop) => stop.toLowerCase().includes(pickup))
+      : -1;
+    const dropoffIndex = dropoff
+      ? journey.route.findIndex(
+          (stop, index) =>
+            index > pickupIndex && stop.toLowerCase().includes(dropoff),
+        )
+      : -1;
+    return (
+      (!pickup || pickupIndex >= 0) &&
+      (!dropoff || dropoffIndex >= 0)
+    );
   });
 
-  function requestSpace(route: string) {
-    Alert.alert(
-      'Sample request',
-      `Your request for ${route} is not sent to a provider in this prototype.`,
-    );
+  async function requestSpace(journeyId: string) {
+    setRequestingId(journeyId);
+    try {
+      await createBooking(journeyId);
+      Alert.alert('Request sent', 'Your booking request is saved and awaiting provider acceptance.');
+    } catch (error) {
+      Alert.alert(
+        'Could not request space',
+        error instanceof Error ? error.message : 'Please try again.',
+      );
+    } finally {
+      setRequestingId('');
+    }
   }
 
   return (
@@ -82,7 +77,7 @@ export default function FindScreen() {
             value={destination}
           />
           <FieldfareButton
-            label="Search sample journeys"
+            label="Search journeys"
             onPress={() => setHasSearched(true)}
           />
         </View>
@@ -93,22 +88,31 @@ export default function FindScreen() {
             {visibleJourneys.length} {visibleJourneys.length === 1 ? 'option' : 'options'}
           </Text>
         </View>
-        {visibleJourneys.map((journey) => (
-          <JourneyCard
-            key={`${journey.from}-${journey.to}`}
-            {...journey}
-            actionLabel="Request space"
-            onAction={() => requestSpace(`${journey.from} to ${journey.to}`)}
-          />
-        ))}
+        {visibleJourneys.map((journey) => {
+          const vehicle = data.vehicles.find((item) => item.id === journey.vehicleId);
+          return (
+            <JourneyCard
+              key={journey.id}
+              from={journey.route[0]}
+              to={journey.route[journey.route.length - 1]}
+              time={new Date(journey.departureAt).toLocaleString('en-IN', {
+                dateStyle: 'medium',
+                timeStyle: 'short',
+              })}
+              capacity={`${journey.remainingCapacityKg.toLocaleString('en-IN')} kg available${vehicle ? ` · ${vehicle.vehicleType}` : ''}`}
+              price={`₹${journey.priceEstimate.toLocaleString('en-IN')} estimate`}
+              actionLabel={requestingId === journey.id ? 'Saving…' : 'Request space'}
+              onAction={() => void requestSpace(journey.id)}
+            />
+          );
+        })}
         {visibleJourneys.length === 0 ? (
           <Text style={styles.emptyState}>
-            No sample journeys match those locations. Try another route.
+            {hasSearched
+              ? 'No journeys match those locations. Try another route.'
+              : 'No open journeys are currently listed.'}
           </Text>
         ) : null}
-        <Text style={styles.disclaimer}>
-          Fares and capacity are illustrative. Requests are not sent or confirmed.
-        </Text>
       </ScrollView>
     </SafeAreaView>
   );
@@ -183,13 +187,6 @@ const styles = StyleSheet.create({
   resultsCount: {
     color: colors.muted,
     fontSize: 12,
-  },
-  disclaimer: {
-    marginTop: 15,
-    color: colors.muted,
-    fontSize: 11,
-    lineHeight: 16,
-    textAlign: 'center',
   },
   emptyState: {
     padding: 18,

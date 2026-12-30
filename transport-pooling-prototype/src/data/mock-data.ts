@@ -1,6 +1,5 @@
 import type {
   Booking,
-  CargoCategory,
   Farmer,
   Journey,
   LoadRequest,
@@ -50,7 +49,6 @@ export const users: User[] = [
     verified: true,
   },
 ];
-
 export const currentFarmer: Farmer = {
   ...users[0],
   role: "farmer",
@@ -227,13 +225,3 @@ export const trackingUpdates: TrackingUpdate[] = [
     lastUpdatedAt: new Date(Date.now() - 3 * 60 * 1000).toISOString(),
   },
 ];
-
-export function cargoLabel(category: CargoCategory): string {
-  const labels: Record<CargoCategory, string> = {
-    vegetables: "Vegetables",
-    grains: "Grains",
-    fruit: "Fruit",
-    mixed: "Mixed produce",
-  };
-  return labels[category];
-}
