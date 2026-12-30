@@ -1,4 +1,6 @@
 import { Link } from "react-router-dom";
+import LanguageToggle from "../components/LanguageToggle";
+import { useLanguage } from "../i18n/LanguageContext";
 
 const benefits = [
   {
@@ -64,18 +66,20 @@ function BrandMark() {
 }
 
 export default function LandingPage() {
+  const { t } = useLanguage();
   return (
     <div className="landing-page">
       <header className="landing-header">
         <Link className="brand" to="/" aria-label="Fieldfare home">
           <BrandMark />
-          Fieldfare
+          {t("brand.name")}
         </Link>
         <nav className="landing-nav" aria-label="Main navigation">
-          <a href="#benefits">Why Fieldfare</a>
-          <a href="#how-it-works">How it works</a>
+          <a href="#benefits">{t("landing.why")}</a>
+          <a href="#how-it-works">{t("landing.how")}</a>
+          <LanguageToggle />
           <Link className="button button--quiet landing-sign-in" to="/login">
-            Sign in
+            {t("landing.signIn")}
           </Link>
         </nav>
       </header>
@@ -83,25 +87,24 @@ export default function LandingPage() {
       <main>
         <section className="landing-hero">
           <div className="landing-copy">
-            <p className="eyebrow">Good journeys, shared</p>
+            <p className="eyebrow">{t("landing.eyebrow")}</p>
             <h1>
-              Better journeys for <span>every harvest.</span>
+              {t("landing.heroTitle")} <span>{t("landing.heroHighlight")}</span>
             </h1>
             <p className="landing-description">
-              Bring farmers and transport providers together to share vehicle
-              space, lower costs, and get fresh produce to market.
+              {t("landing.heroDesc")}
             </p>
             <div className="landing-actions">
               <Link className="button landing-primary" to="/login">
-                Get started <span aria-hidden="true">→</span>
+                {t("landing.getStarted")} <span aria-hidden="true">→</span>
               </Link>
               <a className="landing-secondary" href="#how-it-works">
-                See how it works
+                {t("landing.seeHow")}
               </a>
             </div>
             <div className="landing-trust">
               <span aria-hidden="true">✓</span>
-              Designed around farmers and local journeys
+              {t("landing.trust")}
             </div>
           </div>
           <figure className="landing-visual">

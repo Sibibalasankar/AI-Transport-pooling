@@ -165,7 +165,7 @@ export default function WelcomeScreen() {
         >
           <FieldfareButton
             label="Get started"
-            onPress={() => router.push('/login')}
+            onPress={() => router.replace('/(tabs)/home')}
           />
           <Text style={styles.footnote}>
             Shared transport for every harvest

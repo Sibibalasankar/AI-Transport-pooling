@@ -1,15 +1,45 @@
 import { useMemo, useState } from "react";
 import JourneyCard from "../components/JourneyCard";
+import { useToast } from "../components/ToastContext";
 import { usePrototypeData } from "../data/PrototypeDataContext";
+import { useLanguage } from "../i18n/LanguageContext";
 import type { CargoCategory, Journey } from "../models";
 
 export default function FindTransportPage() {
-  const { journeys, createBooking } = usePrototypeData();
+  const { t } = useLanguage();
+  const {
+    journeys,
+    bookings,
+    loadRequests,
+    currentFarmer,
+    createBooking,
+  } = usePrototypeData();
+  const { showToast } = useToast();
   const [pickup, setPickup] = useState("");
   const [destination, setDestination] = useState("");
   const [cargo, setCargo] = useState<CargoCategory | "">("");
-  const [requestedJourneyIds, setRequestedJourneyIds] = useState<string[]>([]);
-  const [notice, setNotice] = useState("");
+  const [minWeight, setMinWeight] = useState("");
+  const [selectedLoadId, setSelectedLoadId] = useState("");
+
+  const openLoads = useMemo(
+    () => loadRequests.filter((load) => load.status === "open"),
+    [loadRequests],
+  );
+  const selectedLoad = openLoads.find((load) => load.id === selectedLoadId);
+
+  const activeBookedJourneyIds = useMemo(
+    () =>
+      new Set(
+        bookings
+          .filter(
+            (booking) =>
+              booking.farmerId === currentFarmer.id &&
+              booking.status !== "cancelled",
+          )
+          .map((booking) => booking.journeyId),
+      ),
+    [bookings, currentFarmer.id],
+  );
 
   const filteredJourneys = useMemo(
     () =>
@@ -32,20 +62,35 @@ export default function FindTransportPage() {
           (!from || fromIndex >= 0) && (!to || toIndex >= 0);
         const cargoMatches =
           !cargo || journey.cargoCategories.includes(cargo);
+        const minWeightNum = Number(minWeight);
+        const capacityMatches =
+          !minWeight ||
+          !Number.isFinite(minWeightNum) ||
+          journey.remainingCapacityKg >= minWeightNum;
 
-        return routeMatches && cargoMatches;
+        return routeMatches && cargoMatches && capacityMatches;
       }),
-    [cargo, destination, journeys, pickup],
+    [cargo, destination, journeys, minWeight, pickup],
   );
 
   async function handleRequest(journey: Journey) {
     try {
-      await createBooking(journey);
-      setRequestedJourneyIds((current) => [...current, journey.id]);
-      setNotice("Booking request saved. It is pending provider acceptance.");
+      await createBooking(
+        journey,
+        selectedLoad
+          ? { loadRequestId: selectedLoad.id, weightKg: selectedLoad.weightKg }
+          : undefined,
+      );
+      showToast(
+        selectedLoad
+          ? `Booking request saved for ${selectedLoad.cargoLabel} (${selectedLoad.weightKg} kg).`
+          : "Booking request saved. It is pending driver acceptance.",
+        "success",
+      );
     } catch (error) {
-      setNotice(
+      showToast(
         error instanceof Error ? error.message : "Could not request this journey.",
+        "error",
       );
     }
   }
@@ -54,18 +99,17 @@ export default function FindTransportPage() {
     <div className="page">
       <div className="page-header">
         <div>
-          <p className="eyebrow">Share a route</p>
-          <h1>Find transport</h1>
+          <p className="eyebrow">{t("find.eyebrow")}</p>
+          <h1>{t("find.title")}</h1>
           <p className="intro-copy">
-            Search vehicles with spare capacity on routes near your pickup and
-            destination.
+            {t("find.intro")}
           </p>
         </div>
       </div>
 
       <form className="search-panel" onSubmit={(event) => event.preventDefault()}>
         <div className="field">
-          <label htmlFor="find-pickup">Pickup area</label>
+          <label htmlFor="find-pickup">{t("find.pickup")}</label>
           <input
             id="find-pickup"
             value={pickup}
@@ -74,7 +118,7 @@ export default function FindTransportPage() {
           />
         </div>
         <div className="field">
-          <label htmlFor="find-destination">Destination</label>
+          <label htmlFor="find-destination">{t("find.destination")}</label>
           <input
             id="find-destination"
             value={destination}
@@ -83,7 +127,7 @@ export default function FindTransportPage() {
           />
         </div>
         <div className="field">
-          <label htmlFor="find-cargo">Cargo type</label>
+          <label htmlFor="find-cargo">{t("find.cargoType")}</label>
           <select
             id="find-cargo"
             value={cargo}
@@ -91,36 +135,59 @@ export default function FindTransportPage() {
               setCargo(event.target.value as CargoCategory | "")
             }
           >
-            <option value="">Any produce</option>
-            <option value="vegetables">Vegetables</option>
-            <option value="grains">Grains</option>
-            <option value="fruit">Fruit</option>
-            <option value="mixed">Mixed produce</option>
+            <option value="">{t("find.anyProduce")}</option>
+            <option value="vegetables">{t("cargo.vegetables")}</option>
+            <option value="grains">{t("cargo.grains")}</option>
+            <option value="fruit">{t("cargo.fruit")}</option>
+            <option value="mixed">{t("cargo.mixed")}</option>
           </select>
         </div>
+        <div className="field">
+          <label htmlFor="find-min-weight">{t("find.minCapacity")}</label>
+          <input
+            id="find-min-weight"
+            type="number"
+            min="0"
+            value={minWeight}
+            onChange={(event) => setMinWeight(event.target.value)}
+            placeholder="e.g. 200"
+          />
+        </div>
+        {openLoads.length > 0 && (
+          <div className="field">
+            <label htmlFor="find-load">{t("find.linkLoad")}</label>
+            <select
+              id="find-load"
+              value={selectedLoadId}
+              onChange={(event) => setSelectedLoadId(event.target.value)}
+            >
+              <option value="">{t("find.standardSpace")}</option>
+              {openLoads.map((load) => (
+                <option key={load.id} value={load.id}>
+                  {load.cargoLabel} ({load.weightKg} kg)
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
         <button className="button search-button" type="submit">
-          Search routes
+          {t("find.searchRoutes")}
         </button>
       </form>
 
       <div className="section-title-row">
-        <h2>Available journeys</h2>
+        <h2>{t("find.availableJourneys")}</h2>
         <span className="results-count">
-          {filteredJourneys.length} matching
+          {filteredJourneys.length} {t("find.matching")}
         </span>
       </div>
-      {notice && (
-        <p className="inline-notice" role="status">
-          {notice}
-        </p>
-      )}
       <div className="journey-list">
         {filteredJourneys.map((journey) => (
           <JourneyCard
             key={journey.id}
             journey={journey}
             onRequest={handleRequest}
-            requested={requestedJourneyIds.includes(journey.id)}
+            requested={activeBookedJourneyIds.has(journey.id)}
           />
         ))}
         {filteredJourneys.length === 0 && (
@@ -128,6 +195,22 @@ export default function FindTransportPage() {
             <strong>No matching journeys</strong>
             Try a nearby town or another cargo type. You can also post a load
             for providers to review.
+            {(pickup || destination || cargo || minWeight) && (
+              <div className="role-action-row">
+                <button
+                  className="button button--quiet"
+                  type="button"
+                  onClick={() => {
+                    setPickup("");
+                    setDestination("");
+                    setCargo("");
+                    setMinWeight("");
+                  }}
+                >
+                  Clear filters
+                </button>
+              </div>
+            )}
           </div>
         )}
       </div>

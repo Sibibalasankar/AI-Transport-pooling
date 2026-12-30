@@ -43,9 +43,9 @@ npm install
 npm start
 ```
 
-The mobile app and web app read and create shared journeys, booking requests,
-vehicles, load requests, profiles, and stored tracking updates through the
-same API.
+The mobile app and web app read shared journeys, booking requests, vehicles,
+load requests, profiles, and stored tracking updates through the same API.
+Profile name, farm, phone, and region edits are saved for both clients.
 
 ## Render deployment
 
