@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import JourneyCard from "../components/JourneyCard";
 import { useToast } from "../components/ToastContext";
 import { usePrototypeData } from "../data/PrototypeDataContext";
@@ -20,12 +20,53 @@ export default function FindTransportPage() {
   const [cargo, setCargo] = useState<CargoCategory | "">("");
   const [minWeight, setMinWeight] = useState("");
   const [selectedLoadId, setSelectedLoadId] = useState("");
+  const [aiMatches, setAiMatches] = useState<
+    Record<string, { score: number; reasons: string[]; proportionalPrice: number }>
+  >({});
 
   const openLoads = useMemo(
     () => loadRequests.filter((load) => load.status === "open"),
     [loadRequests],
   );
   const selectedLoad = openLoads.find((load) => load.id === selectedLoadId);
+
+  useEffect(() => {
+    const queryPickup = selectedLoad?.pickup ?? pickup;
+    const queryDest = selectedLoad?.destination ?? destination;
+    const queryCargo = selectedLoad?.cargoCategory ?? (cargo || "vegetables");
+    const queryWeight = selectedLoad?.weightKg ?? (Number(minWeight) || 100);
+
+    if (!queryPickup && !queryDest && !selectedLoad) {
+      setAiMatches({});
+      return;
+    }
+
+    const apiBase = (import.meta.env.VITE_API_BASE_URL ?? "/api").replace(/\/$/, "");
+    void fetch(`${apiBase}/ai/match`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        pickup: queryPickup,
+        destination: queryDest,
+        cargoCategory: queryCargo,
+        weightKg: queryWeight,
+      }),
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((body: { matches?: Array<{ journeyId: string; score: number; reasons: string[]; proportionalPrice: number }> } | null) => {
+        if (!body?.matches) return;
+        const map: Record<string, { score: number; reasons: string[]; proportionalPrice: number }> = {};
+        for (const m of body.matches) {
+          map[m.journeyId] = {
+            score: m.score,
+            reasons: m.reasons,
+            proportionalPrice: m.proportionalPrice,
+          };
+        }
+        setAiMatches(map);
+      })
+      .catch(() => undefined);
+  }, [cargo, destination, minWeight, pickup, selectedLoad]);
 
   const activeBookedJourneyIds = useMemo(
     () =>
@@ -182,14 +223,37 @@ export default function FindTransportPage() {
         </span>
       </div>
       <div className="journey-list">
-        {filteredJourneys.map((journey) => (
-          <JourneyCard
-            key={journey.id}
-            journey={journey}
-            onRequest={handleRequest}
-            requested={activeBookedJourneyIds.has(journey.id)}
-          />
-        ))}
+        {filteredJourneys.map((journey) => {
+          const match = aiMatches[journey.id];
+          return (
+            <div key={journey.id}>
+              {match && match.reasons.length > 0 && (
+                <div
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    flexWrap: "wrap",
+                    gap: 8,
+                    marginBottom: 6,
+                    fontSize: 12,
+                  }}
+                >
+                  <span className="apk-badge">
+                    ✨ {match.score}% AI match
+                  </span>
+                  <span style={{ color: "#536158" }}>
+                    {match.reasons.join(" · ")}
+                  </span>
+                </div>
+              )}
+              <JourneyCard
+                journey={journey}
+                onRequest={handleRequest}
+                requested={activeBookedJourneyIds.has(journey.id)}
+              />
+            </div>
+          );
+        })}
         {filteredJourneys.length === 0 && (
           <div className="empty-state">
             <strong>No matching journeys</strong>

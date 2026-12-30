@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   Modal,
   Pressable,
@@ -28,6 +28,7 @@ export default function FindScreen() {
     deleteJourney,
     addVehicle,
     deleteVehicle,
+    aiMatch,
     showToast,
   } = useFieldfareData();
   const { t } = useMobileLanguage();
@@ -36,6 +37,26 @@ export default function FindScreen() {
   const [pickup, setPickup] = useState('');
   const [destination, setDestination] = useState('');
   const [minWeight, setMinWeight] = useState('');
+  const [aiScores, setAiScores] = useState<Record<string, number>>({});
+
+  useEffect(() => {
+    if (activeRole !== 'farmer' || (!pickup && !destination && !minWeight)) {
+      setAiScores({});
+      return;
+    }
+    void aiMatch({
+      pickup,
+      destination,
+      cargoCategory: 'vegetables',
+      weightKg: Number(minWeight) || 100,
+    })
+      .then((matches) => {
+        const next: Record<string, number> = {};
+        for (const m of matches) next[m.journeyId] = m.score;
+        setAiScores(next);
+      })
+      .catch(() => undefined);
+  }, [activeRole, aiMatch, destination, minWeight, pickup]);
 
   // Driver modals
   const [showRouteModal, setShowRouteModal] = useState(false);
@@ -328,7 +349,13 @@ export default function FindScreen() {
               })}
               capacity={`${journey.remainingCapacityKg} kg`}
               price={`₹${journey.priceEstimate}`}
-              status={alreadyBooked ? t('status.requested') : t(`status.${journey.status}`)}
+              status={
+                alreadyBooked
+                  ? t('status.requested')
+                  : aiScores[journey.id]
+                    ? `✨ ${aiScores[journey.id]}%`
+                    : t(`status.${journey.status}`)
+              }
               actionLabel={alreadyBooked ? t('status.requested') : 'Request space'}
               onAction={() => {
                 if (alreadyBooked) return;

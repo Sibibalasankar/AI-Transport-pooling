@@ -23,8 +23,11 @@ export default function LoadsPage() {
   const { t } = useLanguage();
   const [showForm, setShowForm] = useState(false);
   const [editingLoad, setEditingLoad] = useState<LoadRequest | null>(null);
+  const [budgetDraft, setBudgetDraft] = useState("");
+  const [suggestingPrice, setSuggestingPrice] = useState(false);
   const [statusFilter, setStatusFilter] = useState<string>("");
   const [categoryFilter, setCategoryFilter] = useState<string>("");
+  const formRef = useRef<HTMLFormElement>(null);
   const dialogRef = useRef<HTMLDialogElement>(null);
 
   const isModalOpen = showForm || Boolean(editingLoad);
@@ -33,9 +36,57 @@ export default function LoadsPage() {
     const dialog = dialogRef.current;
     if (!dialog) return;
 
-    if (isModalOpen && !dialog.open) dialog.showModal();
+    if (isModalOpen && !dialog.open) {
+      setBudgetDraft(editingLoad ? String(editingLoad.budget) : "");
+      dialog.showModal();
+    }
     if (!isModalOpen && dialog.open) dialog.close();
-  }, [isModalOpen]);
+  }, [editingLoad, isModalOpen]);
+
+  async function handleSuggestPrice() {
+    const form = formRef.current;
+    if (!form) return;
+    const data = new FormData(form);
+    const pickup = String(data.get("pickup") ?? "").trim();
+    const destination = String(data.get("destination") ?? "").trim();
+    const cargoCategory = String(data.get("cargoCategory") ?? "vegetables");
+    const weightKg = Number(data.get("weightKg") ?? 0);
+
+    if (!pickup || !destination || !weightKg || weightKg < 1) {
+      showToast("Enter pickup, destination, and weight first.", "error");
+      return;
+    }
+
+    setSuggestingPrice(true);
+    try {
+      const apiBase = (import.meta.env.VITE_API_BASE_URL ?? "/api").replace(/\/$/, "");
+      const res = await fetch(`${apiBase}/ai/suggest-price`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ pickup, destination, cargoCategory, weightKg }),
+      });
+      const body = (await res.json()) as {
+        recommendedPrice?: number;
+        reasoning?: string;
+        error?: string;
+      };
+      if (!res.ok || !body.recommendedPrice) {
+        throw new Error(body.error ?? "Could not estimate price.");
+      }
+      setBudgetDraft(String(body.recommendedPrice));
+      showToast(
+        `AI suggested ₹${body.recommendedPrice.toLocaleString("en-IN")} · ${body.reasoning}`,
+        "success",
+      );
+    } catch (error) {
+      showToast(
+        error instanceof Error ? error.message : "Could not estimate price.",
+        "error",
+      );
+    } finally {
+      setSuggestingPrice(false);
+    }
+  }
 
   function closeModal() {
     setShowForm(false);
@@ -172,6 +223,7 @@ export default function LoadsPage() {
             className="data-form"
             key={editingLoad?.id ?? "new-load"}
             onSubmit={handleSubmit}
+            ref={formRef}
           >
             <div className="field">
               <label htmlFor="load-pickup">Pickup area</label>
@@ -226,14 +278,29 @@ export default function LoadsPage() {
               />
             </div>
             <div className="field">
-              <label htmlFor="load-budget">Budget estimate (₹)</label>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+                <label htmlFor="load-budget" style={{ marginBottom: 0 }}>
+                  Budget estimate (₹)
+                </label>
+                <button
+                  className="text-button"
+                  disabled={suggestingPrice}
+                  onClick={() => void handleSuggestPrice()}
+                  style={{ fontSize: 12 }}
+                  type="button"
+                >
+                  {suggestingPrice ? "Estimating…" : "✨ AI Suggest"}
+                </button>
+              </div>
               <input
-                defaultValue={editingLoad?.budget ?? ""}
                 id="load-budget"
                 name="budget"
                 type="number"
                 min="0"
+                onChange={(event) => setBudgetDraft(event.target.value)}
                 required
+                style={{ marginTop: 8 }}
+                value={budgetDraft}
               />
             </div>
             <div className="field">

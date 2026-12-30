@@ -29,6 +29,7 @@ export default function TripsScreen() {
     deleteLoad,
     updateBookingStatus,
     deleteBooking,
+    aiSuggestPrice,
     showToast,
   } = useFieldfareData();
   const { t } = useMobileLanguage();
@@ -328,7 +329,31 @@ export default function TripsScreen() {
             <TextInput placeholder="Pickup area" value={pickup} onChangeText={setPickup} style={styles.input} />
             <TextInput placeholder="Destination" value={dest} onChangeText={setDest} style={styles.input} />
             <TextInput placeholder="Weight (kg)" keyboardType="number-pad" value={weight} onChangeText={setWeight} style={styles.input} />
-            <TextInput placeholder="Budget (₹)" keyboardType="number-pad" value={budget} onChangeText={setBudget} style={styles.input} />
+            <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
+              <TextInput placeholder="Budget (₹)" keyboardType="number-pad" value={budget} onChangeText={setBudget} style={[styles.input, { flex: 1 }]} />
+              <Pressable
+                onPress={() => {
+                  if (!pickup.trim() || !dest.trim() || !weight.trim()) {
+                    showToast('Enter pickup, destination, and weight first.', 'error');
+                    return;
+                  }
+                  void aiSuggestPrice({
+                    pickup: pickup.trim(),
+                    destination: dest.trim(),
+                    cargoCategory: 'vegetables',
+                    weightKg: Number(weight),
+                  })
+                    .then((res) => {
+                      setBudget(String(res.recommendedPrice));
+                      showToast(`AI suggested ₹${res.recommendedPrice}`, 'success');
+                    })
+                    .catch((e) => showToast(e.message, 'error'));
+                }}
+                style={styles.smallBtn}
+              >
+                <Text style={styles.smallBtnText}>✨ AI</Text>
+              </Pressable>
+            </View>
             <View style={styles.modalActions}>
               <Pressable onPress={() => setShowLoadModal(false)} style={styles.cancelBtn}>
                 <Text>{t('action.cancel')}</Text>

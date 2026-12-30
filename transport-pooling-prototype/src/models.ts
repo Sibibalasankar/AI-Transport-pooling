@@ -152,3 +152,13 @@ export interface DirectMessage {
   text: string;
   createdAt: string;
 }
+
+export interface AiChatMessage {
+  id: string;
+  userId: string;
+  conversationId: string;
+  role: "user" | "assistant";
+  text: string;
+  action?: { label: string; path: string };
+  createdAt: string;
+}
