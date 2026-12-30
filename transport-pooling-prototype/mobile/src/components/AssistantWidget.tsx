@@ -18,6 +18,7 @@ import { FieldfareMark } from '@/src/components/FieldfareBrand';
 import { useFieldfareData } from '@/src/data/FieldfareDataContext';
 import { useMobileLanguage } from '@/src/i18n/LanguageContext';
 import { colors } from '@/src/theme';
+import type { AiDraftAction, CargoCategory } from '../../../src/models';
 
 type AssistantPath = '/(tabs)/find' | '/(tabs)/trips' | '/(tabs)/tracking' | '/(tabs)/contacts' | '/(tabs)/profile' | '/(tabs)/home';
 
@@ -28,9 +29,11 @@ interface AssistantAction {
 
 interface Message {
   id: number;
+  serverId?: string;
   role: 'assistant' | 'user';
   text: string;
   action?: AssistantAction;
+  draftAction?: AiDraftAction;
 }
 
 function getReply(question: string): Omit<Message, 'id' | 'role'> {
@@ -65,13 +68,22 @@ function getReply(question: string): Omit<Message, 'id' | 'role'> {
 const quickQuestions = ['Find transport', 'Check my bookings', 'Track my trip'];
 
 export default function AssistantWidget() {
-  const { data, activeUserId, aiChat, deleteAiConversation } = useFieldfareData();
+  const {
+    data,
+    activeUserId,
+    aiChat,
+    deleteAiConversation,
+    createLoad,
+    createBooking,
+    showToast,
+  } = useFieldfareData();
   const { lang } = useMobileLanguage();
   const [isOpen, setIsOpen] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
   const [question, setQuestion] = useState('');
   const [activeConvId, setActiveConvId] = useState('');
   const [isThinking, setIsThinking] = useState(false);
+  const [executedDraftIds, setExecutedDraftIds] = useState<string[]>([]);
   const [pendingUserMsg, setPendingUserMsg] = useState<string | null>(null);
   const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
   const dotAnim = useRef(new Animated.Value(0)).current;
@@ -122,12 +134,14 @@ export default function AssistantWidget() {
       const mobilePath = mapWebPathToMobile(msg.action?.path);
       g.messages.push({
         id: nextId.current++,
+        serverId: msg.id,
         role: msg.role,
         text: msg.text,
         action:
           mobilePath && msg.action?.label
             ? { label: msg.action.label, path: mobilePath }
             : undefined,
+        draftAction: msg.draftAction,
       });
     }
     return [...groups.values()].sort((a, b) =>
@@ -332,6 +346,85 @@ export default function AssistantWidget() {
                         >
                           <Text style={styles.actionText}>{action.label} →</Text>
                         </Pressable>
+                      ) : null}
+                      {message.draftAction ? (
+                        <View
+                          style={{
+                            marginTop: 8,
+                            padding: 10,
+                            borderRadius: 10,
+                            backgroundColor: '#f3f7f2',
+                            borderWidth: 1,
+                            borderColor: '#d6e4d4',
+                          }}
+                        >
+                          <Text
+                            style={{
+                              fontSize: 12,
+                              fontWeight: '600',
+                              color: colors.ink,
+                              marginBottom: 6,
+                            }}
+                          >
+                            {message.draftAction.summary}
+                          </Text>
+                          <Pressable
+                            disabled={executedDraftIds.includes(
+                              message.serverId ?? String(message.id),
+                            )}
+                            onPress={async () => {
+                              const draft = message.draftAction!;
+                              const draftKey = message.serverId ?? String(message.id);
+                              try {
+                                if (draft.type === 'create_load') {
+                                  const p = draft.payload;
+                                  await createLoad({
+                                    pickup: String(p.pickup ?? 'Thanjavur'),
+                                    destination: String(p.destination ?? 'Chennai'),
+                                    cargoLabel: String(p.cargoLabel ?? 'Fresh produce'),
+                                    cargoCategory: (['vegetables', 'grains', 'fruit', 'mixed'].includes(
+                                      String(p.cargoCategory),
+                                    )
+                                      ? String(p.cargoCategory)
+                                      : 'vegetables') as CargoCategory,
+                                    weightKg: Math.max(10, Number(p.weightKg ?? 100)),
+                                    budget: Math.max(100, Number(p.budget ?? 1000)),
+                                    requestedDate: String(
+                                      p.requestedDate ??
+                                        new Date(Date.now() + 86_400_000)
+                                          .toISOString()
+                                          .slice(0, 10),
+                                    ),
+                                  });
+                                  showToast('Load posted from AI assistant.', 'success');
+                                } else if (draft.type === 'create_booking') {
+                                  const p = draft.payload;
+                                  await createBooking(String(p.journeyId ?? ''), {
+                                    weightKg: Math.max(10, Number(p.weightKg ?? 100)),
+                                  });
+                                  showToast('Booking created from AI assistant.', 'success');
+                                }
+                                setExecutedDraftIds((prev) => [...prev, draftKey]);
+                              } catch (err) {
+                                showToast(
+                                  err instanceof Error
+                                    ? err.message
+                                    : 'Could not complete AI action.',
+                                  'error',
+                                );
+                              }
+                            }}
+                            style={styles.actionButton}
+                          >
+                            <Text style={styles.actionText}>
+                              {executedDraftIds.includes(
+                                message.serverId ?? String(message.id),
+                              )
+                                ? 'Confirmed ✓'
+                                : message.draftAction.label}
+                            </Text>
+                          </Pressable>
+                        </View>
                       ) : null}
                     </View>
                   );

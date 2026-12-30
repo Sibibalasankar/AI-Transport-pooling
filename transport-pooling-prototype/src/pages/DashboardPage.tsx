@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import StatusPill from "../components/StatusPill";
 import { usePrototypeData } from "../data/PrototypeDataContext";
@@ -159,13 +160,53 @@ export default function DashboardPage() {
     currentFarmer,
     activeDriver,
     activeRole,
+    activeUserId,
     loadRequests,
     bookings,
     journeys,
     vehicles,
     dashboard,
   } = usePrototypeData();
-  const { t } = useLanguage();
+  const { t, lang } = useLanguage();
+  const [aiInsight, setAiInsight] = useState<{
+    headline: string;
+    bullets: string[];
+    recommendedPath: string;
+    recommendedLabel: string;
+  } | null>(null);
+  const [delayAlerts, setDelayAlerts] = useState<
+    Array<{
+      bookingId: string;
+      route: string;
+      cargoLabel: string;
+      riskLevel: "low" | "medium" | "high";
+      reason: string;
+    }>
+  >([]);
+
+  useEffect(() => {
+    let active = true;
+    const baseUrl = import.meta.env.VITE_API_BASE_URL ?? "";
+    void fetch(
+      `${baseUrl}/api/ai/insights?role=${activeRole}&userId=${encodeURIComponent(activeUserId)}&lang=${lang}`,
+    )
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (active && data) setAiInsight(data);
+      })
+      .catch(() => {});
+
+    void fetch(`${baseUrl}/api/ai/delay-alerts`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { alerts?: typeof delayAlerts } | null) => {
+        if (active && data?.alerts) setDelayAlerts(data.alerts);
+      })
+      .catch(() => {});
+
+    return () => {
+      active = false;
+    };
+  }, [activeRole, activeUserId, lang]);
   const openLoads =
     dashboard?.openLoadsCount ??
     loadRequests.filter((load) => load.status === "open").length;
@@ -271,6 +312,31 @@ export default function DashboardPage() {
             total={totalBookingsCount}
           />
         </div>
+
+        {aiInsight && (
+          <section className="panel ai-insight-panel" style={{ marginBottom: 20 }}>
+            <div className="panel-heading">
+              <div>
+                <p className="eyebrow">✨ AI Forecast</p>
+                <h2>{aiInsight.headline}</h2>
+              </div>
+              <Link className="button button--quiet" to={aiInsight.recommendedPath}>
+                {aiInsight.recommendedLabel}
+              </Link>
+            </div>
+            <ul style={{ margin: 0, paddingLeft: 18, lineHeight: 1.6 }}>
+              {aiInsight.bullets.map((b, i) => (
+                <li key={i}>{b}</li>
+              ))}
+            </ul>
+            {delayAlerts.some((a) => a.riskLevel !== "low") && (
+              <p className="muted-copy" style={{ marginTop: 10, color: "#9a5b13" }}>
+                ⚠ {delayAlerts.filter((a) => a.riskLevel !== "low").length} active
+                trip(s) flagged for delay risk — check Live tracking.
+              </p>
+            )}
+          </section>
+        )}
 
         <div className="dashboard-grid">
           <section className="panel" aria-labelledby="driver-next-route-title">
@@ -393,6 +459,31 @@ export default function DashboardPage() {
           total={totalBookingsCount}
         />
       </div>
+
+      {aiInsight && (
+        <section className="panel ai-insight-panel" style={{ marginBottom: 20 }}>
+          <div className="panel-heading">
+            <div>
+              <p className="eyebrow">✨ AI Insights</p>
+              <h2>{aiInsight.headline}</h2>
+            </div>
+            <Link className="button button--quiet" to={aiInsight.recommendedPath}>
+              {aiInsight.recommendedLabel}
+            </Link>
+          </div>
+          <ul style={{ margin: 0, paddingLeft: 18, lineHeight: 1.6 }}>
+            {aiInsight.bullets.map((b, i) => (
+              <li key={i}>{b}</li>
+            ))}
+          </ul>
+          {delayAlerts.some((a) => a.riskLevel !== "low") && (
+            <p className="muted-copy" style={{ marginTop: 10, color: "#9a5b13" }}>
+              ⚠ {delayAlerts.filter((a) => a.riskLevel !== "low").length} active
+              trip(s) flagged for delay risk — check Live tracking.
+            </p>
+          )}
+        </section>
+      )}
 
       <div className="dashboard-grid">
         <section className="panel" aria-labelledby="next-trip-title">

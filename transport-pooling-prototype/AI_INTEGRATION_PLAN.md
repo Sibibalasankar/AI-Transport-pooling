@@ -1,25 +1,28 @@
-# Fieldfare — AI Integration Plan & Architecture Justification
+# Fieldfare — AI Integration Plan & Implementation Architecture
 
 ## 1. Overview
-Fieldfare is a transport-pooling platform for farmers and transport drivers built with:
-- **Frontend**: React (Web) & Expo React Native (Mobile)
-- **Backend**: Express + TypeScript (`server/index.ts`)
+Fieldfare is an agricultural transport-pooling platform for farmers and transport drivers built with:
+- **Frontend**: React + TypeScript (Web) & Expo React Native (Mobile)
+- **Backend**: Express + TypeScript (`server/index.ts`, `server/ai.ts`)
 - **Database**: MongoDB
 
-This document outlines the planned AI features, the chosen integration architecture, why this approach fits the project, and how potential technical and operational issues are mitigated.
+This document outlines the implemented AI features, the hybrid integration architecture, why this approach fits the project, and how technical and operational issues are mitigated.
 
 ---
 
-## 2. Planned AI Features
+## 2. Implemented AI Features
 
-1. **Smart Load-to-Route Matching**: Automatically rank and match a farmer's posted load with the best open driver journeys using route overlap, remaining capacity, cargo compatibility, and departure time.
-2. **AI Price / Fare Estimator**: Suggest fair transport contribution estimates based on route distance, cargo weight, vehicle type, and historical trip data.
-3. **Route & Pooling Optimization**: Recommend multi-stop pickup and drop-off ordering so drivers can pool multiple farm loads and reduce empty return trips.
-4. **Demand & Capacity Forecasting**: Highlight high-demand harvest corridors and peak days using historical load and booking trends.
-5. **Bilingual Smart Assistant (English & Tamil)**: Upgrade the existing rule-based assistant (`AssistantChat.tsx` / `AssistantWidget.tsx`) to understand natural queries, summarize trips, and assist with load/booking actions in both English and Tamil.
-6. **Voice Input (Tamil & English)**: Allow farmers to post loads or search transport using speech-to-text.
-7. **Produce & Vehicle Photo Inspection**: Auto-classify cargo categories from produce photos and verify vehicle type/details from uploaded vehicle images.
-8. **Smart ETA & Delay Alerts**: Predict delivery times and notify farmers/drivers of potential route delays.
+1. **Smart Load-to-Route Matching** (`POST /api/ai/match`, `FindTransportPage.tsx`): Automatically ranks and matches a farmer's posted load with open driver journeys using route direction overlap, remaining capacity, cargo compatibility, and perishability fit (`✨ % AI match` badges).
+2. **AI Price / Fare Estimator** (`POST /api/ai/suggest-price`, `LoadsPage.tsx`): Suggests fair transport contribution estimates using Haversine route distance between Tamil Nadu agricultural hubs, cargo weight, perishability multiplier, and live route rates (`✨ AI Suggest`).
+3. **Multi-Stop Route Pooling Optimization** (`POST /api/ai/pooling-plan`, `ProviderJourneysPage.tsx`): Clusters open farmer loads along shared destination corridors and greedily packs them up to remaining vehicle capacity to maximize fill % and driver earnings.
+4. **Demand & Capacity Forecasting** (`GET /api/ai/insights`, `DashboardPage.tsx`): Summarizes open load weights, available pooled space, busiest corridors, and role-specific recommendations in English and Tamil.
+5. **Bilingual RAG Assistant with Persistent Chat History & Actionable Cards** (`POST /api/ai/chat`, `DELETE /api/ai/chats/:conversationId`, `AssistantChat.tsx`, `AssistantWidget.tsx`):
+   - Grounded in live MongoDB `users`, `vehicles`, `loadRequests`, `journeys`, `bookings`, and `trackingUpdates`.
+   - Saves multi-turn conversations in MongoDB (`aiChats`) with history drawer, new chat (`+`), delete, optimistic messages, and typing indicator.
+   - Parses natural-language requests (e.g., *"Post 300 kg tomatoes from Thanjavur to Chennai"*) into human-in-the-loop `draftAction` confirmation cards (`Confirm & Post Load` / `Confirm Booking`) before writing to the database.
+6. **Voice Input (Tamil & English)** (`AssistantChat.tsx`): Browser Web Speech API (`en-IN` / `ta-IN`) microphone input for hands-free bilingual queries.
+7. **Produce & Vehicle Photo Inspection** (`POST /api/ai/inspect-photo`, `VehiclesPage.tsx`, `LoadsPage.tsx`): Uses Gemini Vision (`inlineData`) to auto-fill vehicle type/features on vehicle upload and produce name/category (`kind: "produce"`) when posting a load.
+8. **Smart ETA & Delay Risk Alerts** (`GET /api/ai/delay-alerts`, `DashboardPage.tsx`, `TrackingPage.tsx`): Evaluates `in_transit` trips against progress checkpoints and scheduled arrival windows to surface `low` / `medium` / `high` delay risk badges.
 
 ---
 
@@ -39,11 +42,15 @@ Express API (server/ai.ts)
           ↳ Calls verified MongoDB read/write tools (never invents data)
 ```
 
-### API Endpoints to Add
-- `POST /api/ai/chat` — Bilingual assistant grounded in live user, load, booking, and journey data.
+### Implemented API Endpoints
+- `POST /api/ai/chat` — Bilingual RAG assistant grounded in live user, load, booking, and journey data; persists chat history in MongoDB `aiChats` and returns optional `draftAction` confirmation payloads.
+- `DELETE /api/ai/chats/:conversationId` — Deletes a saved conversation from MongoDB `aiChats`.
 - `POST /api/ai/match` — Ranked journey recommendations for a given load request.
-- `POST /api/ai/suggest-price` — Suggested transport contribution for a route and weight.
-- `POST /api/ai/inspect-photo` — Extracts cargo category or vehicle metadata from uploaded images.
+- `POST /api/ai/suggest-price` — Suggested transport contribution for a route, category, and weight.
+- `POST /api/ai/inspect-photo` — Extracts vehicle metadata (`kind: "vehicle"`) or produce label/category (`kind: "produce"`) from uploaded images.
+- `POST /api/ai/pooling-plan` — Generates multi-stop load pooling plans for drivers based on open loads and remaining vehicle capacity.
+- `GET /api/ai/insights` — Role-aware (`farmer` / `driver`) and language-aware (`en` / `ta`) demand and capacity insights.
+- `GET /api/ai/delay-alerts` — Computes delay risk levels (`low` / `medium` / `high`) for active `in_transit` trips.
 
 ---
 

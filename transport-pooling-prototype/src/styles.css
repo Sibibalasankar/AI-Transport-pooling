@@ -4745,3 +4745,55 @@ dialog::backdrop {
     min-height: 0;
   }
 }
+
+.assistant-mic-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: 1px solid #d7dfd5;
+  background: #ffffff;
+  color: #2f5d3a;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.assistant-mic-btn--active {
+  background: #fde8e4;
+  border-color: #d9534f;
+  color: #9e2f1b;
+  animation: micPulse 1.4s ease-in-out infinite;
+}
+
+@keyframes micPulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgba(217, 83, 79, 0.35);
+  }
+  50% {
+    box-shadow: 0 0 0 6px rgba(217, 83, 79, 0);
+  }
+}
+
+.assistant-draft-card {
+  margin-top: 8px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #f3f7f2;
+  border: 1px solid #d6e4d4;
+}
+
+.assistant-draft-summary {
+  margin: 0 0 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #1f3d28;
+}
+
+.ai-pooling-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+  gap: 14px;
+}
