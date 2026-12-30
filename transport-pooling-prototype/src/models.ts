@@ -65,6 +65,7 @@ export interface Journey {
   status: JourneyStatus;
   rating: number;
   completedTrips: number;
+  recurringDays?: string[];
 }
 
 export interface Booking {
@@ -76,6 +77,12 @@ export interface Booking {
   priceEstimate: number;
   status: BookingStatus;
   requestedAt: string;
+  paymentStatus?: "pending" | "paid";
+  paymentMethod?: "upi" | "cash";
+  paidAt?: string;
+  deliveryOtp?: string;
+  rating?: number;
+  review?: string;
 }
 
 export interface Coordinate {
@@ -103,6 +110,7 @@ export interface Vehicle {
   cargoCategories: CargoCategory[];
   features: string[];
   verified: boolean;
+  rcNumber?: string;
   status: "active" | "maintenance" | "inactive";
   photoUrl?: string;
 }

@@ -12,6 +12,7 @@ export default function VehiclesPage() {
     activeRole,
     activeDriver,
     vehicles,
+    journeys,
     users,
     addVehicle,
     updateVehicle,
@@ -113,6 +114,7 @@ export default function VehiclesPage() {
       .map((feature) => feature.trim())
       .filter(Boolean);
     const status = String(data.get("status") ?? "active") as Vehicle["status"];
+    const rcNumber = String(data.get("rcNumber") ?? "").trim().toUpperCase();
 
     const payload = {
       registration: String(data.get("registration")).trim(),
@@ -121,6 +123,7 @@ export default function VehiclesPage() {
       cargoCategories: [cargoCategory],
       features,
       status,
+      ...(rcNumber ? { rcNumber } : {}),
       ...(photoDraft ? { photoUrl: photoDraft } : {}),
     };
 
@@ -318,8 +321,17 @@ export default function VehiclesPage() {
                 ) : null}
               </div>
             </div>
+            <div className="field">
+              <label htmlFor="vehicle-rc">RC / Permit Number (auto-verifies)</label>
+              <input
+                defaultValue={editingVehicle?.rcNumber ?? ""}
+                id="vehicle-rc"
+                name="rcNumber"
+                placeholder="e.g. TN49RC2026"
+              />
+            </div>
             <p className="form-owner">
-              Added vehicles start unverified until reviewed by an operator.
+              Enter a valid RC number (6+ chars) to mark this vehicle verified.
             </p>
             <div className="form-actions">
               <button
@@ -377,6 +389,12 @@ export default function VehiclesPage() {
                   <span>Current status</span>
                   <strong className="capitalize">{vehicle.status}</strong>
                 </div>
+                {vehicle.rcNumber && (
+                  <div>
+                    <span>RC Number</span>
+                    <strong>{vehicle.rcNumber}</strong>
+                  </div>
+                )}
               </div>
               <div className="ride-details">
                 {vehicle.cargoCategories.map((category) => (
@@ -390,39 +408,46 @@ export default function VehiclesPage() {
                   </span>
                 ))}
               </div>
-              {activeRole === "driver" && (
-                <div className="role-action-row">
-                  <button
-                    aria-label={`Edit ${vehicle.registration}`}
-                    className="icon-button"
-                    title="Edit"
-                    type="button"
-                    onClick={() => setEditingVehicle(vehicle)}
-                  >
-                    <EditIcon />
-                  </button>
-                  <button
-                    aria-label={`Delete ${vehicle.registration}`}
-                    className="icon-button icon-button--danger"
-                    title="Delete"
-                    type="button"
-                    onClick={() =>
-                      void deleteVehicle(vehicle.id)
-                        .then(() => showToast("Vehicle deleted.", "success"))
-                        .catch((error) =>
-                          showToast(
-                            error instanceof Error
-                              ? error.message
-                              : "Could not delete vehicle.",
-                            "error",
-                          ),
-                        )
-                    }
-                  >
-                    <TrashIcon />
-                  </button>
-                </div>
-              )}
+              {activeRole === "driver" &&
+                (journeys.some(
+                  (j) => j.vehicleId === vehicle.id && j.status === "in_transit",
+                ) ? (
+                  <p className="muted-copy" style={{ margin: "8px 0 0", fontSize: 12.5 }}>
+                    In transit · editing &amp; deletion locked
+                  </p>
+                ) : (
+                  <div className="role-action-row">
+                    <button
+                      aria-label={`Edit ${vehicle.registration}`}
+                      className="icon-button"
+                      title="Edit"
+                      type="button"
+                      onClick={() => setEditingVehicle(vehicle)}
+                    >
+                      <EditIcon />
+                    </button>
+                    <button
+                      aria-label={`Delete ${vehicle.registration}`}
+                      className="icon-button icon-button--danger"
+                      title="Delete"
+                      type="button"
+                      onClick={() =>
+                        void deleteVehicle(vehicle.id)
+                          .then(() => showToast("Vehicle deleted.", "success"))
+                          .catch((error) =>
+                            showToast(
+                              error instanceof Error
+                                ? error.message
+                                : "Could not delete vehicle.",
+                              "error",
+                            ),
+                          )
+                      }
+                    >
+                      <TrashIcon />
+                    </button>
+                  </div>
+                ))}
             </article>
           );
         })}

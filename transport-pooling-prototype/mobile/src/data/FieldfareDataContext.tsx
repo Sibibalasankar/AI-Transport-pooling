@@ -39,6 +39,7 @@ type NewJourney = Pick<
   | 'capacityKg'
   | 'cargoCategories'
   | 'priceEstimate'
+  | 'recurringDays'
 >;
 
 interface BootstrapData {
@@ -89,6 +90,8 @@ interface FieldfareDataContextValue {
     options?: { weightKg?: number; loadRequestId?: string },
   ) => Promise<void>;
   updateBookingStatus: (bookingId: string, status: BookingStatus) => Promise<void>;
+  payBooking: (bookingId: string, method: 'upi' | 'cash') => Promise<void>;
+  rateBooking: (bookingId: string, rating: number, review?: string) => Promise<void>;
   deleteBooking: (bookingId: string) => Promise<void>;
   publishJourney: (journey: NewJourney) => Promise<void>;
   updateJourney: (journeyId: string, journey: Partial<NewJourney>) => Promise<void>;
@@ -175,6 +178,7 @@ const FieldfareDataContext = createContext<FieldfareDataContextValue | null>(nul
 const apiBaseUrl = resolveApiBaseUrl();
 
 let persistedMobileUserId: string | null = null;
+let persistedMobileSessionToken: string | null = null;
 
 async function request<T>(path: string, options?: RequestInit): Promise<T> {
   const response = await fetch(`${apiBaseUrl}${path}`, {
@@ -191,6 +195,25 @@ async function request<T>(path: string, options?: RequestInit): Promise<T> {
     throw new Error(body?.error ?? `Request failed (${response.status}).`);
   }
   return response.json() as Promise<T>;
+}
+
+export async function requestMobileOtp(
+  phone: string,
+): Promise<{ sent: boolean; devOtp?: string }> {
+  return request<{ sent: boolean; devOtp?: string }>('/auth/request-otp', {
+    method: 'POST',
+    body: JSON.stringify({ phone }),
+  });
+}
+
+export async function verifyMobileOtp(phone: string, otp: string): Promise<User> {
+  const res = await request<{ user: User; sessionToken?: string }>('/auth/verify-otp', {
+    method: 'POST',
+    body: JSON.stringify({ phone, otp }),
+  });
+  persistedMobileUserId = res.user.id;
+  persistedMobileSessionToken = res.sessionToken ?? null;
+  return res.user;
 }
 
 export async function authenticateMobileUser(phone: string): Promise<User> {
@@ -383,6 +406,20 @@ export function FieldfareDataProvider({ children }: { children: ReactNode }) {
           await request<Booking>(`/bookings/${encodeURIComponent(bookingId)}`, {
             method: 'PATCH',
             body: JSON.stringify({ status }),
+          });
+          await refresh();
+        },
+        payBooking: async (bookingId, method) => {
+          await request<Booking>(`/bookings/${encodeURIComponent(bookingId)}/pay`, {
+            method: 'POST',
+            body: JSON.stringify({ method }),
+          });
+          await refresh();
+        },
+        rateBooking: async (bookingId, rating, review) => {
+          await request<Booking>(`/bookings/${encodeURIComponent(bookingId)}/rate`, {
+            method: 'POST',
+            body: JSON.stringify({ rating, review }),
           });
           await refresh();
         },

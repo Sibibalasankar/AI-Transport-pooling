@@ -255,6 +255,15 @@ export default function TrackingPage() {
     riskLevel: "low" | "medium" | "high";
     reason: string;
   } | null>(null);
+  const [gpsWatchId, setGpsWatchId] = useState<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (gpsWatchId !== null && navigator.geolocation) {
+        navigator.geolocation.clearWatch(gpsWatchId);
+      }
+    };
+  }, [gpsWatchId]);
 
   useEffect(() => {
     if (!update?.bookingId) return;
@@ -409,6 +418,39 @@ export default function TrackingPage() {
                   }
                 >
                   {t("tracking.advance")}
+                </button>
+                <button
+                  className="button button--quiet"
+                  type="button"
+                  onClick={() => {
+                    if (gpsWatchId !== null) {
+                      navigator.geolocation?.clearWatch(gpsWatchId);
+                      setGpsWatchId(null);
+                      showToast("Live GPS stream stopped.", "success");
+                      return;
+                    }
+                    if (!navigator.geolocation) {
+                      showToast("Geolocation is not supported in this browser.", "error");
+                      return;
+                    }
+                    const id = navigator.geolocation.watchPosition(
+                      (pos) => {
+                        void updateTracking(update.bookingId, {
+                          progressPercent: Math.min(95, Math.max(update.progressPercent, 30)),
+                          currentArea: `GPS (${pos.coords.latitude.toFixed(3)}, ${pos.coords.longitude.toFixed(3)})`,
+                        }).catch(() => {});
+                      },
+                      () => {
+                        showToast("Could not read GPS location.", "error");
+                        setGpsWatchId(null);
+                      },
+                      { enableHighAccuracy: true, maximumAge: 10000 },
+                    );
+                    setGpsWatchId(id);
+                    showToast("Live GPS stream active.", "success");
+                  }}
+                >
+                  {gpsWatchId !== null ? "Stop Live GPS" : "Stream Live GPS"}
                 </button>
               </div>
             )}
