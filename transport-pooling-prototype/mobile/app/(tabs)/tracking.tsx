@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   Animated,
   Pressable,
@@ -20,9 +20,14 @@ export default function TrackingScreen() {
     updateTracking,
     updateBookingStatus,
     updateLoadStatus,
+    aiDelayAlerts,
     showToast,
   } = useFieldfareData();
   const { t } = useMobileLanguage();
+  const [delayRisk, setDelayRisk] = useState<{
+    riskLevel: 'low' | 'medium' | 'high';
+    reason: string;
+  } | null>(null);
 
   const inTransitBookings = data.bookings.filter((item) => item.status === 'in_transit');
   const linkedLoadIds = new Set(
@@ -40,6 +45,21 @@ export default function TrackingScreen() {
     ? data.journeys.find((item) => item.id === booking.journeyId)
     : undefined;
   const targetId = booking?.id ?? load?.id;
+
+  useEffect(() => {
+    if (!targetId) return;
+    let active = true;
+    void aiDelayAlerts()
+      .then((alerts) => {
+        if (!active) return;
+        const found = alerts.find((a) => a.bookingId === targetId);
+        if (found) setDelayRisk({ riskLevel: found.riskLevel, reason: found.reason });
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [targetId]);
   const storedUpdate = data.trackingUpdates.find(
     (item) => item.bookingId === targetId,
   );
@@ -164,6 +184,39 @@ export default function TrackingScreen() {
         <Text style={styles.subtitle}>
           {routeStart} → {routeEnd}
         </Text>
+        {delayRisk ? (
+          <View
+            style={{
+              alignSelf: 'flex-start',
+              marginTop: 6,
+              marginBottom: 8,
+              paddingHorizontal: 10,
+              paddingVertical: 4,
+              borderRadius: 999,
+              backgroundColor:
+                delayRisk.riskLevel === 'high'
+                  ? '#fde8e4'
+                  : delayRisk.riskLevel === 'medium'
+                    ? '#fef3c7'
+                    : '#e7f2e6',
+            }}
+          >
+            <Text
+              style={{
+                fontSize: 12,
+                fontWeight: '700',
+                color:
+                  delayRisk.riskLevel === 'high'
+                    ? '#9e2f1b'
+                    : delayRisk.riskLevel === 'medium'
+                      ? '#92400e'
+                      : colors.greenDark,
+              }}
+            >
+              ✨ ETA Risk: {delayRisk.riskLevel} · {delayRisk.reason}
+            </Text>
+          </View>
+        ) : null}
 
         <View
           accessibilityLabel={`Schematic route from ${routeStart} to ${routeEnd}, currently ${update.currentArea}`}

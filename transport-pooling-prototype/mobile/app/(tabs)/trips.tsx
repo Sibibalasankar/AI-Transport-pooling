@@ -30,9 +30,22 @@ export default function TripsScreen() {
     updateBookingStatus,
     deleteBooking,
     aiSuggestPrice,
+    aiPoolingPlan,
     showToast,
   } = useFieldfareData();
   const { t } = useMobileLanguage();
+  const [poolingPlans, setPoolingPlans] = useState<
+    Array<{
+      id: string;
+      title: string;
+      totalWeightKg: number;
+      capacityKg: number;
+      fillPercent: number;
+      estimatedEarnings: number;
+      cargoLabels: string[];
+    }>
+  >([]);
+  const [loadingPooling, setLoadingPooling] = useState(false);
 
   const [showLoadModal, setShowLoadModal] = useState(false);
   const [editingLoad, setEditingLoad] = useState<LoadRequest | null>(null);
@@ -203,6 +216,67 @@ export default function TripsScreen() {
             </View>
           </View>
         ))}
+
+        {activeRole === 'driver' ? (
+          <View style={{ marginTop: 18 }}>
+            <View
+              style={{
+                flexDirection: 'row',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                marginBottom: 8,
+              }}
+            >
+              <Text style={styles.title}>✨ AI Multi-Stop Pooling</Text>
+              <Pressable
+                disabled={loadingPooling}
+                onPress={async () => {
+                  setLoadingPooling(true);
+                  try {
+                    const plans = await aiPoolingPlan(activeDriver?.id);
+                    setPoolingPlans(plans);
+                    if (plans.length === 0) {
+                      showToast('No open loads available to pool right now.', 'error');
+                    }
+                  } catch {
+                    showToast('Could not generate pooling plan.', 'error');
+                  } finally {
+                    setLoadingPooling(false);
+                  }
+                }}
+                style={styles.smallBtn}
+              >
+                <Text style={styles.smallBtnText}>
+                  {loadingPooling ? 'Optimizing…' : 'Optimize'}
+                </Text>
+              </Pressable>
+            </View>
+            {poolingPlans.map((plan) => (
+              <View key={plan.id} style={styles.card}>
+                <View
+                  style={{
+                    flexDirection: 'row',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    gap: 8,
+                  }}
+                >
+                  <Text style={styles.cardTitle}>{plan.title}</Text>
+                  <Text style={{ fontSize: 12, fontWeight: '700', color: colors.greenDark }}>
+                    {plan.fillPercent}% fill
+                  </Text>
+                </View>
+                <Text style={{ fontSize: 13, color: colors.muted }}>
+                  {plan.totalWeightKg} / {plan.capacityKg} kg · Est. ₹
+                  {plan.estimatedEarnings.toLocaleString('en-IN')}
+                </Text>
+                <Text style={{ fontSize: 13, color: colors.ink }}>
+                  {plan.cargoLabels.join(' · ')}
+                </Text>
+              </View>
+            ))}
+          </View>
+        ) : null}
 
         <Text style={[styles.title, { marginTop: 18 }]}>
           {activeRole === 'driver'

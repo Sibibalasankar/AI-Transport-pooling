@@ -7,6 +7,7 @@ import { usePrototypeData } from "../data/PrototypeDataContext";
 import { useLanguage } from "../i18n/LanguageContext";
 import type { CargoCategory, LoadRequest } from "../models";
 import { formatDate, formatMoney, getFutureDateInputValue } from "../utils/format";
+import { readImageAsDataUrl } from "../utils/image";
 
 export default function LoadsPage() {
   const {
@@ -25,6 +26,8 @@ export default function LoadsPage() {
   const [editingLoad, setEditingLoad] = useState<LoadRequest | null>(null);
   const [budgetDraft, setBudgetDraft] = useState("");
   const [suggestingPrice, setSuggestingPrice] = useState(false);
+  const [detectingProduce, setDetectingProduce] = useState(false);
+  const [producePhotoDraft, setProducePhotoDraft] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>("");
   const [categoryFilter, setCategoryFilter] = useState<string>("");
   const formRef = useRef<HTMLFormElement>(null);
@@ -241,6 +244,72 @@ export default function LoadsPage() {
                 id="load-destination"
                 name="destination"
                 required
+              />
+            </div>
+            <div className="field">
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+                <label htmlFor="load-produce-photo" style={{ marginBottom: 0 }}>
+                  Produce photo (optional · AI auto-fill)
+                </label>
+                {producePhotoDraft && (
+                  <button
+                    className="text-button"
+                    disabled={detectingProduce}
+                    style={{ fontSize: 12 }}
+                    type="button"
+                    onClick={async () => {
+                      setDetectingProduce(true);
+                      try {
+                        const baseUrl = import.meta.env.VITE_API_BASE_URL ?? "";
+                        const res = await fetch(`${baseUrl}/api/ai/inspect-photo`, {
+                          method: "POST",
+                          headers: { "Content-Type": "application/json" },
+                          body: JSON.stringify({
+                            imageDataUrl: producePhotoDraft,
+                            kind: "produce",
+                          }),
+                        });
+                        if (!res.ok) throw new Error("Could not analyze produce photo.");
+                        const data = (await res.json()) as {
+                          cargoLabel?: string;
+                          cargoCategory?: CargoCategory;
+                          summary?: string;
+                        };
+                        if (formRef.current) {
+                          const labelInput = formRef.current.elements.namedItem("cargoLabel") as HTMLInputElement | null;
+                          const catSelect = formRef.current.elements.namedItem("cargoCategory") as HTMLSelectElement | null;
+                          if (labelInput && data.cargoLabel) labelInput.value = data.cargoLabel;
+                          if (catSelect && data.cargoCategory) catSelect.value = data.cargoCategory;
+                        }
+                        showToast(data.summary ?? "Produce details detected.", "success");
+                      } catch (err) {
+                        showToast(
+                          err instanceof Error ? err.message : "Could not analyze produce photo.",
+                          "error",
+                        );
+                      } finally {
+                        setDetectingProduce(false);
+                      }
+                    }}
+                  >
+                    {detectingProduce ? "Detecting…" : "✨ AI Detect"}
+                  </button>
+                )}
+              </div>
+              <input
+                accept="image/*"
+                id="load-produce-photo"
+                type="file"
+                onChange={async (e) => {
+                  const file = e.target.files?.[0];
+                  if (!file) return;
+                  try {
+                    const url = await readImageAsDataUrl(file, 480);
+                    setProducePhotoDraft(url);
+                  } catch {
+                    showToast("Could not read image.", "error");
+                  }
+                }}
               />
             </div>
             <div className="field">

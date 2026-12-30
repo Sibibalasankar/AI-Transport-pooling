@@ -77,6 +77,7 @@ export default function LandingPage() {
         <nav className="landing-nav" aria-label="Main navigation">
           <a href="#benefits">{t("landing.why")}</a>
           <a href="#how-it-works">{t("landing.how")}</a>
+          <Link to="/docs">Docs</Link>
           <LanguageToggle />
           <Link className="button button--quiet landing-sign-in" to="/login">
             {t("landing.signIn")}
