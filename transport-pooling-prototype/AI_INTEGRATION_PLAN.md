@@ -30,17 +30,7 @@ This document outlines the implemented AI features, the hybrid integration archi
 
 ### Backend AI Gateway (`server/ai.ts`) + Hybrid Model Strategy
 
-```
-React Web / Expo Mobile
-        │
-        ▼  POST /api/ai/* (chat, match, suggest-price, inspect-photo)
-Express API (server/ai.ts)
-   ├── Deterministic Scoring (TypeScript + MongoDB)
-   │      ↳ Route matching, capacity checks, fare estimation
-   └── LLM + Function Calling (Gemini 2.5 Flash)
-          ↳ Bilingual chat (EN/TA), intent parsing, image inspection
-          ↳ Calls verified MongoDB read/write tools (never invents data)
-```
+![Fieldfare AI Gateway & Hybrid Architecture](/ai-architecture-flow.jpg)
 
 ### Implemented API Endpoints
 - `POST /api/ai/chat` — Bilingual RAG assistant grounded in live user, load, booking, and journey data; persists chat history in MongoDB `aiChats` and returns optional `draftAction` confirmation payloads.

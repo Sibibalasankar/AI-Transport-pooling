@@ -17,6 +17,7 @@ import { useLanguage } from "./i18n/LanguageContext";
 const BookingsPage = lazy(() => import("./pages/BookingsPage"));
 const ContactsPage = lazy(() => import("./pages/ContactsPage"));
 const DashboardPage = lazy(() => import("./pages/DashboardPage"));
+const DocsPage = lazy(() => import("./pages/DocsPage"));
 const FindTransportPage = lazy(() => import("./pages/FindTransportPage"));
 const LandingPage = lazy(() => import("./pages/LandingPage"));
 const LoginPage = lazy(() => import("./pages/LoginPage"));
@@ -182,7 +183,16 @@ function AppLayout() {
               {t("apk.downloadBtn")}
             </a>
           </div>
-          <p className="sidebar-version">Fieldfare · v0.1</p>
+          <p className="sidebar-version">
+            Fieldfare · v0.1 ·{" "}
+            <NavLink
+              onClick={() => setMobileMenuOpen(false)}
+              style={{ color: "inherit", textDecoration: "underline" }}
+              to="/docs"
+            >
+              Docs
+            </NavLink>
+          </p>
         </aside>
 
         <main className="app-content">
@@ -204,6 +214,7 @@ function AppLayout() {
               <Route path="/vehicles" element={<VehiclesPage />} />
               <Route path="/contacts" element={<ContactsPage />} />
               <Route path="/profile" element={<ProfilePage />} />
+              <Route path="/docs" element={<DocsPage />} />
               <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>
           </Suspense>
@@ -233,6 +244,7 @@ function AppRouter() {
             isAuthenticated ? <Navigate to="/" replace /> : <LoginPage />
           }
         />
+        <Route path="/docs" element={<DocsPage />} />
         <Route
           path="/*"
           element={
