@@ -1,0 +1,101 @@
+export type UserRole = "farmer" | "driver" | "provider";
+
+export type CargoCategory = "vegetables" | "grains" | "fruit" | "mixed";
+
+export type LoadStatus =
+  | "open"
+  | "matched"
+  | "in_transit"
+  | "delivered"
+  | "cancelled";
+
+export type JourneyStatus = "open" | "full" | "in_transit" | "completed";
+
+export type BookingStatus =
+  | "requested"
+  | "accepted"
+  | "in_transit"
+  | "completed"
+  | "cancelled";
+
+export interface User {
+  id: string;
+  name: string;
+  role: UserRole;
+  phone: string;
+  homeRegion: string;
+  verified: boolean;
+}
+
+export interface Farmer extends User {
+  role: "farmer";
+  farmName: string;
+}
+
+export interface LoadRequest {
+  id: string;
+  farmerId: string;
+  pickup: string;
+  destination: string;
+  cargoCategory: CargoCategory;
+  cargoLabel: string;
+  weightKg: number;
+  requestedDate: string;
+  status: LoadStatus;
+  budget: number;
+}
+
+export interface Journey {
+  id: string;
+  driverId: string;
+  vehicleId: string;
+  route: string[];
+  departureAt: string;
+  arrivalAt: string;
+  capacityKg: number;
+  remainingCapacityKg: number;
+  cargoCategories: CargoCategory[];
+  priceEstimate: number;
+  status: JourneyStatus;
+  rating: number;
+  completedTrips: number;
+}
+
+export interface Booking {
+  id: string;
+  journeyId: string;
+  loadRequestId: string | null;
+  farmerId: string;
+  weightKg: number;
+  priceEstimate: number;
+  status: BookingStatus;
+  requestedAt: string;
+}
+
+export interface Coordinate {
+  latitude: number;
+  longitude: number;
+}
+
+export interface TrackingUpdate {
+  bookingId: string;
+  routeCoordinates: Coordinate[];
+  routeLabels: string[];
+  currentLocation: Coordinate;
+  currentArea: string;
+  eta: string;
+  progressPercent: number;
+  lastUpdatedAt: string;
+}
+
+export interface Vehicle {
+  id: string;
+  ownerId: string;
+  registration: string;
+  vehicleType: string;
+  payloadKg: number;
+  cargoCategories: CargoCategory[];
+  features: string[];
+  verified: boolean;
+  status: "active" | "maintenance" | "inactive";
+}

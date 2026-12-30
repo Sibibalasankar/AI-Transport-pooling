@@ -1,0 +1,26 @@
+{
+  "name": "fieldfare-transport-pooling-prototype",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "leaflet": "1.9.4",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "react-leaflet": "5.0.0",
+    "react-router-dom": "7.18.8"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "6.4.0",
+    "@types/leaflet": "1.9.23",
+    "@types/react": "19.2.14",
+    "@types/react-dom": "19.2.3",
+    "typescript": "5.9.3",
+    "vite": "8.4.6"
+  }
+}

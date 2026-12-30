@@ -1,9 +1,0 @@
-node_modules
-dist
-.next
-.expo
-coverage
-web-build
-pnpm-lock.yaml
-apps/mobile/expo-env.d.ts
-apps/web/next-env.d.ts
