@@ -14,6 +14,12 @@ Open the local URL printed by Vite. Use a 10-digit mobile number on the sign-in
 page. The generated six-digit OTP is printed in the browser developer console.
 On the OTP step, the optional auto-fill checkbox fills the generated code.
 
+## Mobile app
+
+The native Expo app is in [`mobile/`](./mobile/README.md). From that directory,
+run `npm install` and `npm start`, then open it with Expo Go or a simulator.
+It has its own local-only OTP flow and sample transport data.
+
 ## Pages
 
 - Overview

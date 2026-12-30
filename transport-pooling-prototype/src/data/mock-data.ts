@@ -19,7 +19,7 @@ function dateAt(dayOffset: number, hour: number, minute = 0): string {
 export const users: User[] = [
   {
     id: "farmer-kavitha",
-    name: "Kavitha R",
+    name: "Hariharan S",
     role: "farmer",
     phone: "+91 98765 43210",
     homeRegion: "Thanjavur",

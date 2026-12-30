@@ -71,7 +71,7 @@ function AppLayout() {
         <div className="topbar-account">
           <span className="account-role">Farmer workspace</span>
           <span className="account-avatar" aria-hidden="true">
-            KR
+            HS
           </span>
           <span className="account-name">{currentFarmer.name}</span>
           <button className="text-button sign-out-button" type="button" onClick={logout}>
