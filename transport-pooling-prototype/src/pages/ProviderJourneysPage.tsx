@@ -23,6 +23,19 @@ export default function ProviderJourneysPage() {
   const { t } = useLanguage();
   const [showForm, setShowForm] = useState(false);
   const [editingJourney, setEditingJourney] = useState<Journey | null>(null);
+  const [poolingPlans, setPoolingPlans] = useState<
+    Array<{
+      id: string;
+      title: string;
+      route: string[];
+      totalWeightKg: number;
+      capacityKg: number;
+      fillPercent: number;
+      estimatedEarnings: number;
+      cargoLabels: string[];
+    }>
+  >([]);
+  const [loadingPooling, setLoadingPooling] = useState(false);
   const dialogRef = useRef<HTMLDialogElement>(null);
 
   const isModalOpen = showForm || Boolean(editingJourney);
@@ -299,6 +312,62 @@ export default function ProviderJourneysPage() {
           </form>
           )}
         </dialog>
+      )}
+
+      <div className="section-title-row">
+        <h2>✨ AI Multi-Stop Pooling Suggestions</h2>
+        <button
+          className="button button--quiet"
+          disabled={loadingPooling}
+          type="button"
+          onClick={async () => {
+            setLoadingPooling(true);
+            try {
+              const baseUrl = import.meta.env.VITE_API_BASE_URL ?? "";
+              const res = await fetch(`${baseUrl}/api/ai/pooling-plan`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ driverId: activeDriver?.id }),
+              });
+              if (!res.ok) throw new Error("Could not generate pooling plan.");
+              const data = (await res.json()) as {
+                plans?: typeof poolingPlans;
+              };
+              setPoolingPlans(data.plans ?? []);
+              if ((data.plans ?? []).length === 0) {
+                showToast("No open loads available to pool right now.");
+              }
+            } catch (err) {
+              showToast(
+                err instanceof Error ? err.message : "Could not load pooling suggestions.",
+                "error",
+              );
+            } finally {
+              setLoadingPooling(false);
+            }
+          }}
+        >
+          {loadingPooling ? "Optimizing…" : "Optimize routes"}
+        </button>
+      </div>
+      {poolingPlans.length > 0 && (
+        <div className="ai-pooling-grid" style={{ marginBottom: 20 }}>
+          {poolingPlans.map((plan) => (
+            <article className="panel" key={plan.id} style={{ padding: 16 }}>
+              <div className="panel-heading" style={{ marginBottom: 8 }}>
+                <strong>{plan.title}</strong>
+                <span className="ai-match-badge">{plan.fillPercent}% fill</span>
+              </div>
+              <p className="muted-copy" style={{ margin: "0 0 8px", fontSize: 13 }}>
+                {plan.totalWeightKg} / {plan.capacityKg} kg · Est. ₹
+                {plan.estimatedEarnings.toLocaleString("en-IN")}
+              </p>
+              <p style={{ margin: 0, fontSize: 13 }}>
+                {plan.cargoLabels.join(" · ")}
+              </p>
+            </article>
+          ))}
+        </div>
       )}
 
       <div className="section-title-row">

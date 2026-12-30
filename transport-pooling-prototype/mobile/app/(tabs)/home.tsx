@@ -1,7 +1,7 @@
 import { router } from 'expo-router';
 import { LinearGradient } from 'expo-linear-gradient';
 import { StatusBar } from 'expo-status-bar';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -21,9 +21,35 @@ export default function HomeScreen() {
     unreadNotificationsCount,
     markNotificationRead,
     markAllNotificationsRead,
+    aiInsights,
+    aiDelayAlerts,
   } = useFieldfareData();
-  const { t } = useMobileLanguage();
+  const { t, lang } = useMobileLanguage();
   const [showNotifications, setShowNotifications] = useState(false);
+  const [insight, setInsight] = useState<{
+    headline: string;
+    bullets: string[];
+  } | null>(null);
+  const [riskyCount, setRiskyCount] = useState(0);
+
+  useEffect(() => {
+    let active = true;
+    void aiInsights(activeRole, lang)
+      .then((res) => {
+        if (active) setInsight(res);
+      })
+      .catch(() => {});
+    void aiDelayAlerts()
+      .then((alerts) => {
+        if (active) {
+          setRiskyCount(alerts.filter((a) => a.riskLevel !== 'low').length);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [activeRole, lang]);
 
   const activeUser = activeRole === 'driver' && activeDriver ? activeDriver : data.currentFarmer;
   const initials = activeUser.name
@@ -234,6 +260,43 @@ export default function HomeScreen() {
             </View>
           </View>
         </View>
+
+        {insight ? (
+          <View
+            style={[
+              styles.chartCard,
+              { marginTop: 14, borderColor: '#cde0cb', backgroundColor: '#f6faf5' },
+            ]}
+          >
+            <Text style={{ fontSize: 11, fontWeight: '700', color: colors.greenDark }}>
+              ✨ AI INSIGHTS
+            </Text>
+            <Text
+              style={{
+                fontSize: 16,
+                fontWeight: '700',
+                color: colors.ink,
+                marginTop: 2,
+                marginBottom: 8,
+              }}
+            >
+              {insight.headline}
+            </Text>
+            {insight.bullets.map((b, i) => (
+              <Text
+                key={i}
+                style={{ fontSize: 13, color: colors.ink, lineHeight: 19, marginBottom: 4 }}
+              >
+                • {b}
+              </Text>
+            ))}
+            {riskyCount > 0 ? (
+              <Text style={{ fontSize: 12, color: '#9a5b13', marginTop: 6, fontWeight: '600' }}>
+                ⚠ {riskyCount} active trip(s) flagged for delay risk — check Track.
+              </Text>
+            ) : null}
+          </View>
+        ) : null}
 
         <Pressable
           accessibilityRole="button"

@@ -127,6 +127,35 @@ interface FieldfareDataContextValue {
     cargoCategory: string;
     weightKg: number;
   }) => Promise<Array<{ journeyId: string; score: number; reasons: string[] }>>;
+  aiInsights: (
+    role: WorkspaceRole,
+    lang: 'en' | 'ta',
+  ) => Promise<{
+    headline: string;
+    bullets: string[];
+    recommendedPath: string;
+    recommendedLabel: string;
+  }>;
+  aiDelayAlerts: () => Promise<
+    Array<{
+      bookingId: string;
+      route: string;
+      cargoLabel: string;
+      riskLevel: 'low' | 'medium' | 'high';
+      reason: string;
+    }>
+  >;
+  aiPoolingPlan: (driverId?: string) => Promise<
+    Array<{
+      id: string;
+      title: string;
+      totalWeightKg: number;
+      capacityKg: number;
+      fillPercent: number;
+      estimatedEarnings: number;
+      cargoLabels: string[];
+    }>
+  >;
   refresh: () => Promise<void>;
 }
 
@@ -487,6 +516,40 @@ export function FieldfareDataProvider({ children }: { children: ReactNode }) {
             body: JSON.stringify(input),
           });
           return res.matches;
+        },
+        aiInsights: async (role, lang) => {
+          return request(
+            `/ai/insights?role=${role}&userId=${encodeURIComponent(activeUserId)}&lang=${lang}`,
+          );
+        },
+        aiDelayAlerts: async () => {
+          const res = await request<{
+            alerts: Array<{
+              bookingId: string;
+              route: string;
+              cargoLabel: string;
+              riskLevel: 'low' | 'medium' | 'high';
+              reason: string;
+            }>;
+          }>('/ai/delay-alerts');
+          return res.alerts ?? [];
+        },
+        aiPoolingPlan: async (driverId) => {
+          const res = await request<{
+            plans: Array<{
+              id: string;
+              title: string;
+              totalWeightKg: number;
+              capacityKg: number;
+              fillPercent: number;
+              estimatedEarnings: number;
+              cargoLabels: string[];
+            }>;
+          }>('/ai/pooling-plan', {
+            method: 'POST',
+            body: JSON.stringify({ driverId }),
+          });
+          return res.plans ?? [];
         },
       }}
     >

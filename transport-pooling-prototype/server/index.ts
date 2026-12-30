@@ -8,9 +8,13 @@ import type { Document } from "mongodb";
 import { connectToDatabase, closeDatabase } from "./db.js";
 import {
   answerWithRag,
+  checkDelayRisks,
+  getAiDashboardInsights,
   inspectPhotoWithAi,
   matchJourneysForLoad,
+  suggestPoolingPlan,
   suggestTransportPrice,
+  transcribeAudioWithAi,
 } from "./ai.js";
 import type {
   AiChatMessage,
@@ -488,6 +492,7 @@ app.post("/api/ai/chat", async (req, res) => {
     role: "assistant",
     text: reply.text,
     ...(reply.action ? { action: reply.action } : {}),
+    ...(reply.draftAction ? { draftAction: reply.draftAction } : {}),
     createdAt: new Date(now + 1).toISOString(),
   };
 
@@ -518,6 +523,37 @@ app.post("/api/ai/inspect-photo", async (req, res) => {
   const imageDataUrl = requiredString(body, "imageDataUrl", 1_500_000);
   const kind = body.kind === "produce" ? "produce" : "vehicle";
   res.json(await inspectPhotoWithAi({ imageDataUrl, kind }));
+});
+
+app.post("/api/ai/pooling-plan", async (req, res) => {
+  const body = objectBody(req);
+  const driverId =
+    typeof body.driverId === "string" && body.driverId.trim()
+      ? body.driverId.trim()
+      : undefined;
+  const db = await connectToDatabase();
+  res.json(await suggestPoolingPlan(db, driverId));
+});
+
+app.get("/api/ai/insights", async (req, res) => {
+  const role = req.query.role === "driver" ? "driver" : "farmer";
+  const userId =
+    typeof req.query.userId === "string" ? req.query.userId : undefined;
+  const lang = req.query.lang === "ta" ? "ta" : "en";
+  const db = await connectToDatabase();
+  res.json(await getAiDashboardInsights(db, { role, userId, lang }));
+});
+
+app.get("/api/ai/delay-alerts", async (_req, res) => {
+  const db = await connectToDatabase();
+  res.json(await checkDelayRisks(db));
+});
+
+app.post("/api/ai/transcribe", async (req, res) => {
+  const body = objectBody(req);
+  const audioDataUrl = requiredString(body, "audioDataUrl", 6_000_000);
+  const lang = body.lang === "ta" ? "ta" : "en";
+  res.json(await transcribeAudioWithAi({ audioDataUrl, lang }));
 });
 
 app.get("/api/bootstrap", async (_req, res) => {

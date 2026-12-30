@@ -251,6 +251,37 @@ export default function TrackingPage() {
   const driver = users.find((item) => item.id === journey?.driverId);
   const vehicle = vehicles.find((item) => item.id === journey?.vehicleId);
   const activeStatus = booking?.status ?? load?.status;
+  const [delayAlert, setDelayAlert] = useState<{
+    riskLevel: "low" | "medium" | "high";
+    reason: string;
+  } | null>(null);
+
+  useEffect(() => {
+    if (!update?.bookingId) return;
+    let active = true;
+    const baseUrl = import.meta.env.VITE_API_BASE_URL ?? "";
+    void fetch(`${baseUrl}/api/ai/delay-alerts`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then(
+        (
+          data: {
+            alerts?: Array<{
+              bookingId: string;
+              riskLevel: "low" | "medium" | "high";
+              reason: string;
+            }>;
+          } | null,
+        ) => {
+          if (!active || !data?.alerts) return;
+          const match = data.alerts.find((a) => a.bookingId === update.bookingId);
+          if (match) setDelayAlert({ riskLevel: match.riskLevel, reason: match.reason });
+        },
+      )
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [update?.bookingId]);
 
   if (!update || (!booking && !load)) {
     return (
@@ -299,6 +330,21 @@ export default function TrackingPage() {
             </select>
           )}
           <StatusPill status={activeStatus ?? "in_transit"} />
+          {delayAlert && (
+            <span
+              className="ai-match-badge"
+              style={
+                delayAlert.riskLevel === "high"
+                  ? { background: "#fde8e4", color: "#9e2f1b" }
+                  : delayAlert.riskLevel === "medium"
+                    ? { background: "#fef3c7", color: "#92400e" }
+                    : undefined
+              }
+              title={delayAlert.reason}
+            >
+              ✨ ETA Risk: {delayAlert.riskLevel}
+            </span>
+          )}
         </div>
       </div>
 

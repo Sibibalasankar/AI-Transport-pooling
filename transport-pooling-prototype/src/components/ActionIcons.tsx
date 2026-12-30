@@ -111,3 +111,37 @@ export function PlusIcon() {
     </svg>
   );
 }
+
+export function MicIcon() {
+  return (
+    <svg
+      aria-hidden="true"
+      fill="none"
+      height="16"
+      stroke="currentColor"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      strokeWidth="2"
+      viewBox="0 0 24 24"
+      width="16"
+    >
+      <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z" />
+      <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
+      <line x1="12" x2="12" y1="19" y2="22" />
+    </svg>
+  );
+}
+
+export function StopIcon() {
+  return (
+    <svg
+      aria-hidden="true"
+      fill="currentColor"
+      height="14"
+      viewBox="0 0 24 24"
+      width="14"
+    >
+      <rect height="14" rx="3" width="14" x="5" y="5" />
+    </svg>
+  );
+}

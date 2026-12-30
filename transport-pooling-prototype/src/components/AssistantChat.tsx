@@ -3,11 +3,15 @@ import { useNavigate } from "react-router-dom";
 import {
   HistoryIcon,
   MessageIcon,
+  MicIcon,
   PlusIcon,
+  StopIcon,
   TrashIcon,
 } from "./ActionIcons";
 import { usePrototypeData } from "../data/PrototypeDataContext";
 import { useLanguage } from "../i18n/LanguageContext";
+import { useToast } from "../components/ToastContext";
+import type { AiDraftAction, CargoCategory } from "../models";
 import { formatDateTime } from "../utils/format";
 
 interface ChatAction {
@@ -20,6 +24,7 @@ interface ChatMessage {
   role: "assistant" | "user";
   text: string;
   action?: ChatAction;
+  draftAction?: AiDraftAction;
 }
 
 const quickQuestions = [
@@ -68,14 +73,35 @@ export default function AssistantChat() {
   const navigate = useNavigate();
   const data = usePrototypeData();
   const { lang } = useLanguage();
+  const { showToast } = useToast();
   const [isOpen, setIsOpen] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
   const [question, setQuestion] = useState("");
   const [isThinking, setIsThinking] = useState(false);
+  const [isListening, setIsListening] = useState(false);
+  const [isTranscribing, setIsTranscribing] = useState(false);
+  const [executedDraftIds, setExecutedDraftIds] = useState<string[]>([]);
   const [pendingUserMsg, setPendingUserMsg] = useState<ChatMessage | null>(null);
   const [panelSize, setPanelSize] = useState<{ width: number; height: number } | null>(null);
   const [activeConversationId, setActiveConversationId] = useState<string>("");
   const listRef = useRef<HTMLDivElement>(null);
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const audioChunksRef = useRef<Blob[]>([]);
+  const mediaStreamRef = useRef<MediaStream | null>(null);
+
+  function stopVoiceInput() {
+    setIsListening(false);
+    const recorder = mediaRecorderRef.current;
+    if (recorder && recorder.state !== "inactive") {
+      try {
+        recorder.stop();
+      } catch {
+        // Ignore already stopped recorder
+      }
+    }
+    mediaStreamRef.current?.getTracks().forEach((t) => t.stop());
+    mediaStreamRef.current = null;
+  }
 
   const conversations = useMemo(() => {
     const groups = new Map<
@@ -102,6 +128,7 @@ export default function AssistantChat() {
         role: msg.role,
         text: msg.text,
         action: msg.action,
+        draftAction: msg.draftAction,
       });
     }
     return [...groups.values()].sort((a, b) =>
@@ -143,6 +170,7 @@ export default function AssistantChat() {
   }
 
   async function sendQuestion(text: string) {
+    stopVoiceInput();
     const trimmedQuestion = text.trim();
     if (!trimmedQuestion || isThinking) return;
 
@@ -333,6 +361,63 @@ export default function AssistantChat() {
                         <span aria-hidden="true"> →</span>
                       </button>
                     )}
+                    {message.draftAction && (
+                      <div className="assistant-draft-card">
+                        <p className="assistant-draft-summary">
+                          {message.draftAction.summary}
+                        </p>
+                        <button
+                          className="assistant-action"
+                          disabled={executedDraftIds.includes(message.id)}
+                          type="button"
+                          onClick={async () => {
+                            const draft = message.draftAction!;
+                            try {
+                              if (draft.type === "create_load") {
+                                const p = draft.payload;
+                                await data.createLoad({
+                                  pickup: String(p.pickup ?? "Thanjavur"),
+                                  destination: String(p.destination ?? "Chennai"),
+                                  cargoLabel: String(p.cargoLabel ?? "Fresh produce"),
+                                  cargoCategory: (["vegetables", "grains", "fruit", "mixed"].includes(String(p.cargoCategory))
+                                    ? String(p.cargoCategory)
+                                    : "vegetables") as CargoCategory,
+                                  weightKg: Math.max(10, Number(p.weightKg ?? 100)),
+                                  budget: Math.max(100, Number(p.budget ?? 1000)),
+                                  requestedDate: String(
+                                    p.requestedDate ??
+                                      new Date(Date.now() + 86_400_000).toISOString().slice(0, 10),
+                                  ),
+                                });
+                                showToast("Load posted from AI assistant.", "success");
+                              } else if (draft.type === "create_booking") {
+                                const p = draft.payload;
+                                const targetJourney = data.journeys.find(
+                                  (j) => j.id === String(p.journeyId ?? ""),
+                                );
+                                if (!targetJourney) {
+                                  throw new Error("Matching journey was not found.");
+                                }
+                                await data.createBooking(targetJourney, {
+                                  weightKg: Math.max(10, Number(p.weightKg ?? 100)),
+                                });
+                                showToast("Booking created from AI assistant.", "success");
+                              }
+                              setExecutedDraftIds((prev) => [...prev, message.id]);
+                            } catch (err) {
+                              showToast(
+                                err instanceof Error ? err.message : "Could not complete AI action.",
+                                "error",
+                              );
+                            }
+                          }}
+                        >
+                          {executedDraftIds.includes(message.id)
+                            ? "Confirmed ✓"
+                            : message.draftAction.label}
+                        </button>
+                      </div>
+                    )}
                   </article>
                 ))}
                 {pendingUserMsg && (
@@ -374,9 +459,98 @@ export default function AssistantChat() {
                   id="assistant-question"
                   value={question}
                   onChange={(event) => setQuestion(event.target.value)}
-                  placeholder="Ask about your transport..."
+                  placeholder={
+                    isListening
+                      ? "Listening… click stop when done"
+                      : isTranscribing
+                        ? "Transcribing voice…"
+                        : "Ask about your transport..."
+                  }
                   autoComplete="off"
                 />
+                <button
+                  aria-label={isListening ? "Stop voice input" : "Voice input"}
+                  className={`assistant-mic-btn${isListening ? " assistant-mic-btn--active" : ""}`}
+                  disabled={isTranscribing}
+                  title={isListening ? "Stop recording" : "Speak (EN / தமிழ்)"}
+                  type="button"
+                  onClick={async () => {
+                    if (isListening) {
+                      stopVoiceInput();
+                      return;
+                    }
+                    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
+                      showToast("Microphone recording is not supported in this browser.", "error");
+                      return;
+                    }
+                    try {
+                      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+                      mediaStreamRef.current = stream;
+                      const mimeType = MediaRecorder.isTypeSupported("audio/webm")
+                        ? "audio/webm"
+                        : MediaRecorder.isTypeSupported("audio/mp4")
+                          ? "audio/mp4"
+                          : "";
+                      const recorder = mimeType
+                        ? new MediaRecorder(stream, { mimeType })
+                        : new MediaRecorder(stream);
+                      audioChunksRef.current = [];
+
+                      recorder.ondataavailable = (e) => {
+                        if (e.data && e.data.size > 0) {
+                          audioChunksRef.current.push(e.data);
+                        }
+                      };
+
+                      recorder.onstop = async () => {
+                        stream.getTracks().forEach((t) => t.stop());
+                        mediaStreamRef.current = null;
+                        const blob = new Blob(audioChunksRef.current, {
+                          type: recorder.mimeType || "audio/webm",
+                        });
+                        audioChunksRef.current = [];
+                        if (blob.size < 500) return;
+
+                        setIsTranscribing(true);
+                        try {
+                          const audioDataUrl = await new Promise<string>((resolve, reject) => {
+                            const reader = new FileReader();
+                            reader.onload = () => resolve(String(reader.result ?? ""));
+                            reader.onerror = () => reject(new Error("Could not read audio."));
+                            reader.readAsDataURL(blob);
+                          });
+                          const apiBase = (import.meta.env.VITE_API_BASE_URL ?? "/api").replace(/\/$/, "");
+                          const res = await fetch(`${apiBase}/ai/transcribe`, {
+                            method: "POST",
+                            headers: { "Content-Type": "application/json" },
+                            body: JSON.stringify({ audioDataUrl, lang }),
+                          });
+                          if (!res.ok) throw new Error("Transcription failed.");
+                          const result = (await res.json()) as { text?: string };
+                          if (result.text) {
+                            setQuestion((prev) =>
+                              prev.trim() ? `${prev.trim()} ${result.text}` : result.text!,
+                            );
+                          } else {
+                            showToast("Could not hear speech clearly. Please try again.", "error");
+                          }
+                        } catch {
+                          showToast("Could not transcribe voice recording.", "error");
+                        } finally {
+                          setIsTranscribing(false);
+                        }
+                      };
+
+                      mediaRecorderRef.current = recorder;
+                      recorder.start();
+                      setIsListening(true);
+                    } catch {
+                      showToast("Microphone access denied or unavailable.", "error");
+                    }
+                  }}
+                >
+                  {isListening ? <StopIcon /> : <MicIcon />}
+                </button>
                 <button
                   type="submit"
                   aria-label="Send message"

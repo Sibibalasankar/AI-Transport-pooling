@@ -153,6 +153,13 @@ export interface DirectMessage {
   createdAt: string;
 }
 
+export interface AiDraftAction {
+  type: "create_load" | "create_booking";
+  label: string;
+  summary: string;
+  payload: Record<string, unknown>;
+}
+
 export interface AiChatMessage {
   id: string;
   userId: string;
@@ -160,5 +167,6 @@ export interface AiChatMessage {
   role: "user" | "assistant";
   text: string;
   action?: { label: string; path: string };
+  draftAction?: AiDraftAction;
   createdAt: string;
 }
