@@ -5,15 +5,24 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { useAuth } from "../auth/AuthContext";
 import type {
+  AppNotification,
   Booking,
+  BookingStatus,
+  DashboardAnalytics,
+  DirectMessage,
   Farmer,
   Journey,
+  JourneyStatus,
   LoadRequest,
+  LoadStatus,
   TrackingUpdate,
   User,
   Vehicle,
 } from "../models";
+
+export type WorkspaceRole = "farmer" | "driver";
 
 type NewLoad = Omit<LoadRequest, "id" | "farmerId" | "status">;
 
@@ -38,13 +47,57 @@ interface BootstrapData {
   bookings: Booking[];
   vehicles: Vehicle[];
   trackingUpdates: TrackingUpdate[];
+  notifications: AppNotification[];
+  messages: DirectMessage[];
+  dashboard: DashboardAnalytics;
 }
 
 interface PrototypeDataContextValue extends BootstrapData {
+  activeRole: WorkspaceRole;
+  activeDriver: User | undefined;
+  activeUserId: string;
+  unreadNotificationsCount: number;
+  markNotificationRead: (notificationId: string) => Promise<void>;
+  markAllNotificationsRead: () => Promise<void>;
+  deleteNotification: (notificationId: string) => Promise<void>;
+  sendMessage: (recipientId: string, text: string) => Promise<void>;
+  updateProfile: (
+    profile: Pick<Farmer, "name" | "farmName" | "phone" | "homeRegion"> & {
+      photoUrl?: string;
+    },
+  ) => Promise<void>;
+  updateDriverProfile: (
+    driverId: string,
+    profile: Pick<User, "name" | "phone" | "homeRegion"> & {
+      photoUrl?: string;
+    },
+  ) => Promise<void>;
   createLoad: (load: NewLoad) => Promise<void>;
-  createBooking: (journey: Journey) => Promise<void>;
+  updateLoad: (loadId: string, load: Partial<NewLoad>) => Promise<void>;
+  updateLoadStatus: (loadId: string, status: LoadStatus) => Promise<void>;
+  deleteLoad: (loadId: string) => Promise<void>;
+  createBooking: (
+    journey: Journey,
+    options?: { weightKg?: number; loadRequestId?: string },
+  ) => Promise<void>;
+  updateBookingStatus: (bookingId: string, status: BookingStatus) => Promise<void>;
+  deleteBooking: (bookingId: string) => Promise<void>;
+  updateTracking: (
+    bookingId: string,
+    update: { progressPercent: number; currentArea?: string; eta?: string },
+  ) => Promise<void>;
   publishJourney: (journey: NewJourney) => Promise<void>;
+  updateJourney: (journeyId: string, journey: Partial<NewJourney>) => Promise<void>;
+  updateJourneyStatus: (journeyId: string, status: JourneyStatus) => Promise<void>;
+  deleteJourney: (journeyId: string) => Promise<void>;
   addVehicle: (vehicle: NewVehicle) => Promise<void>;
+  updateVehicle: (vehicleId: string, vehicle: Partial<NewVehicle>) => Promise<void>;
+  updateVehicleStatus: (
+    vehicleId: string,
+    status: Vehicle["status"],
+  ) => Promise<void>;
+  updateVehiclePhoto: (vehicleId: string, photoUrl: string) => Promise<void>;
+  deleteVehicle: (vehicleId: string) => Promise<void>;
 }
 
 const PrototypeDataContext =
@@ -74,6 +127,7 @@ async function request<T>(path: string, options?: RequestInit): Promise<T> {
 }
 
 export function PrototypeDataProvider({ children }: { children: ReactNode }) {
+  const { authenticatedUserId } = useAuth();
   const [bootstrap, setBootstrap] = useState<BootstrapData | null>(null);
   const [loadError, setLoadError] = useState("");
 
@@ -91,6 +145,12 @@ export function PrototypeDataProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     void reload().catch(() => undefined);
+    const interval = window.setInterval(() => {
+      if (document.visibilityState === "visible") {
+        void reload().catch(() => undefined);
+      }
+    }, 15_000);
+    return () => window.clearInterval(interval);
   }, []);
 
   async function post<T>(path: string, body: unknown): Promise<T> {
@@ -124,21 +184,182 @@ export function PrototypeDataProvider({ children }: { children: ReactNode }) {
     );
   }
 
+  const authenticatedUser =
+    bootstrap.users.find((user) => user.id === authenticatedUserId) ??
+    bootstrap.currentFarmer;
+  const activeRole: WorkspaceRole =
+    authenticatedUser.role === "driver" ? "driver" : "farmer";
+  const activeDriver =
+    authenticatedUser.role === "driver" ? authenticatedUser : undefined;
+  const activeUserId = authenticatedUser.id;
+  const userNotifications = bootstrap.notifications.filter(
+    (item) => item.recipientId === activeUserId,
+  );
+  const unreadNotificationsCount = userNotifications.filter(
+    (item) => !item.read,
+  ).length;
+
   return (
     <PrototypeDataContext.Provider
       value={{
         ...bootstrap,
-        createLoad: async (load) => {
-          await post<LoadRequest>("/load-requests", load);
+        notifications: userNotifications,
+        activeRole,
+        activeDriver,
+        activeUserId,
+        unreadNotificationsCount,
+        markNotificationRead: async (notificationId) => {
+          await request(`/notifications/${encodeURIComponent(notificationId)}/read`, {
+            method: "PATCH",
+          });
+          await reload();
         },
-        createBooking: async (journey) => {
-          await post<Booking>("/bookings", { journeyId: journey.id });
+        markAllNotificationsRead: async () => {
+          await request("/notifications/read-all", {
+            method: "PATCH",
+            body: JSON.stringify({ recipientId: activeUserId }),
+          });
+          await reload();
+        },
+        deleteNotification: async (notificationId) => {
+          await request(`/notifications/${encodeURIComponent(notificationId)}`, {
+            method: "DELETE",
+          });
+          await reload();
+        },
+        sendMessage: async (recipientId, text) => {
+          await post<DirectMessage>("/messages", {
+            senderId: activeUserId,
+            recipientId,
+            text,
+          });
+        },
+        updateProfile: async (profile) => {
+          await request<Farmer>("/profile", {
+            method: "PATCH",
+            body: JSON.stringify(profile),
+          });
+          await reload();
+        },
+        updateDriverProfile: async (driverId, profile) => {
+          await request<User>(`/users/${encodeURIComponent(driverId)}`, {
+            method: "PATCH",
+            body: JSON.stringify(profile),
+          });
+          await reload();
+        },
+        createLoad: async (load) => {
+          await post<LoadRequest>("/load-requests", {
+            ...load,
+            farmerId: bootstrap.currentFarmer.id,
+          });
+        },
+        updateLoad: async (loadId, load) => {
+          await request<LoadRequest>(`/load-requests/${encodeURIComponent(loadId)}`, {
+            method: "PATCH",
+            body: JSON.stringify(load),
+          });
+          await reload();
+        },
+        updateLoadStatus: async (loadId, status) => {
+          await request<LoadRequest>(`/load-requests/${encodeURIComponent(loadId)}`, {
+            method: "PATCH",
+            body: JSON.stringify({ status }),
+          });
+          await reload();
+        },
+        deleteLoad: async (loadId) => {
+          await request(`/load-requests/${encodeURIComponent(loadId)}`, {
+            method: "DELETE",
+          });
+          await reload();
+        },
+        createBooking: async (journey, options) => {
+          await post<Booking>("/bookings", {
+            journeyId: journey.id,
+            farmerId: bootstrap.currentFarmer.id,
+            ...options,
+          });
+        },
+        updateBookingStatus: async (bookingId, status) => {
+          await request<Booking>(`/bookings/${encodeURIComponent(bookingId)}`, {
+            method: "PATCH",
+            body: JSON.stringify({ status }),
+          });
+          await reload();
+        },
+        deleteBooking: async (bookingId) => {
+          await request(`/bookings/${encodeURIComponent(bookingId)}`, {
+            method: "DELETE",
+          });
+          await reload();
+        },
+        updateTracking: async (bookingId, update) => {
+          await request<TrackingUpdate>(
+            `/tracking/${encodeURIComponent(bookingId)}`,
+            {
+              method: "PATCH",
+              body: JSON.stringify(update),
+            },
+          );
+          await reload();
         },
         publishJourney: async (journey) => {
           await post<Journey>("/journeys", journey);
         },
+        updateJourney: async (journeyId, journey) => {
+          await request<Journey>(`/journeys/${encodeURIComponent(journeyId)}`, {
+            method: "PATCH",
+            body: JSON.stringify(journey),
+          });
+          await reload();
+        },
+        updateJourneyStatus: async (journeyId, status) => {
+          await request<Journey>(`/journeys/${encodeURIComponent(journeyId)}`, {
+            method: "PATCH",
+            body: JSON.stringify({ status }),
+          });
+          await reload();
+        },
+        deleteJourney: async (journeyId) => {
+          await request(`/journeys/${encodeURIComponent(journeyId)}`, {
+            method: "DELETE",
+          });
+          await reload();
+        },
         addVehicle: async (vehicle) => {
-          await post<Vehicle>("/vehicles", vehicle);
+          const ownerId =
+            activeRole === "driver" && activeDriver
+              ? activeDriver.id
+              : bootstrap.currentFarmer.id;
+          await post<Vehicle>("/vehicles", { ...vehicle, ownerId });
+        },
+        updateVehicle: async (vehicleId, vehicle) => {
+          await request<Vehicle>(`/vehicles/${encodeURIComponent(vehicleId)}`, {
+            method: "PATCH",
+            body: JSON.stringify(vehicle),
+          });
+          await reload();
+        },
+        updateVehicleStatus: async (vehicleId, status) => {
+          await request<Vehicle>(`/vehicles/${encodeURIComponent(vehicleId)}`, {
+            method: "PATCH",
+            body: JSON.stringify({ status }),
+          });
+          await reload();
+        },
+        updateVehiclePhoto: async (vehicleId, photoUrl) => {
+          await request<Vehicle>(`/vehicles/${encodeURIComponent(vehicleId)}`, {
+            method: "PATCH",
+            body: JSON.stringify({ photoUrl }),
+          });
+          await reload();
+        },
+        deleteVehicle: async (vehicleId) => {
+          await request(`/vehicles/${encodeURIComponent(vehicleId)}`, {
+            method: "DELETE",
+          });
+          await reload();
         },
       }}
     >

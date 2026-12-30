@@ -30,6 +30,9 @@ interface BootstrapData {
 
 interface FieldfareDataContextValue {
   data: BootstrapData;
+  updateProfile: (
+    profile: Pick<Farmer, 'name' | 'farmName' | 'phone' | 'homeRegion'>,
+  ) => Promise<void>;
   createBooking: (journeyId: string) => Promise<void>;
   refresh: () => Promise<void>;
 }
@@ -87,6 +90,16 @@ export function FieldfareDataProvider({ children }: { children: ReactNode }) {
     await refresh();
   }
 
+  async function updateProfile(
+    profile: Pick<Farmer, 'name' | 'farmName' | 'phone' | 'homeRegion'>,
+  ): Promise<void> {
+    await request<Farmer>('/profile', {
+      method: 'PATCH',
+      body: JSON.stringify(profile),
+    });
+    await refresh();
+  }
+
   if (!data) {
     return (
       <View style={styles.state}>
@@ -107,7 +120,9 @@ export function FieldfareDataProvider({ children }: { children: ReactNode }) {
   }
 
   return (
-    <FieldfareDataContext.Provider value={{ data, createBooking, refresh }}>
+    <FieldfareDataContext.Provider
+      value={{ data, updateProfile, createBooking, refresh }}
+    >
       {children}
     </FieldfareDataContext.Provider>
   );

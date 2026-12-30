@@ -1,23 +1,33 @@
 import { createContext, useContext, useState, type ReactNode } from "react";
+import type { User } from "../models";
 
 interface AuthContextValue {
   isAuthenticated: boolean;
+  authenticatedUserId: string | null;
   mobileNumber: string;
   otpRequested: boolean;
   requestOtp: (mobileNumber: string) => void;
   getPendingOtp: () => string;
   cancelOtp: () => void;
-  verifyOtp: (otp: string) => boolean;
+  verifyOtp: (otp: string) => Promise<boolean>;
   logout: () => void;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
+const apiBaseUrl = (import.meta.env.VITE_API_BASE_URL ?? "/api").replace(
+  /\/$/,
+  "",
+);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [isAuthenticated, setIsAuthenticated] = useState(false);
+  const [authenticatedUserId, setAuthenticatedUserId] = useState<string | null>(
+    () => localStorage.getItem("fieldfare-user-id"),
+  );
   const [mobileNumber, setMobileNumber] = useState("");
   const [pendingOtp, setPendingOtp] = useState("");
   const [otpRequested, setOtpRequested] = useState(false);
+
+  const isAuthenticated = Boolean(authenticatedUserId);
 
   function requestOtp(number: string) {
     const otp = String(Math.floor(100_000 + Math.random() * 900_000));
@@ -27,9 +37,27 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     console.info(`[Fieldfare] OTP for +91 ${number}: ${otp}`);
   }
 
-  function verifyOtp(otp: string): boolean {
+  async function verifyOtp(otp: string): Promise<boolean> {
     if (!pendingOtp || otp !== pendingOtp) return false;
-    setIsAuthenticated(true);
+
+    const response = await fetch(`${apiBaseUrl}/auth/login`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ phone: mobileNumber }),
+    });
+    const body = (await response.json().catch(() => null)) as {
+      user?: User;
+      error?: string;
+    } | null;
+
+    if (!response.ok || !body?.user) {
+      throw new Error(
+        body?.error ?? "Could not find an account for this mobile number.",
+      );
+    }
+
+    localStorage.setItem("fieldfare-user-id", body.user.id);
+    setAuthenticatedUserId(body.user.id);
     setOtpRequested(false);
     setPendingOtp("");
     return true;
@@ -46,7 +74,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }
 
   function logout() {
-    setIsAuthenticated(false);
+    localStorage.removeItem("fieldfare-user-id");
+    setAuthenticatedUserId(null);
     setMobileNumber("");
     setPendingOtp("");
     setOtpRequested(false);
@@ -56,6 +85,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     <AuthContext.Provider
       value={{
         isAuthenticated,
+        authenticatedUserId,
         mobileNumber,
         otpRequested,
         requestOtp,

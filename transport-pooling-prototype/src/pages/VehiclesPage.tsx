@@ -1,12 +1,72 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import { usePrototypeData } from "../data/PrototypeDataContext";
-import type { CargoCategory } from "../models";
+import type { CargoCategory, Vehicle } from "../models";
 import StatusPill from "../components/StatusPill";
+import { EditIcon, TrashIcon } from "../components/ActionIcons";
+import { useToast } from "../components/ToastContext";
+import { useLanguage } from "../i18n/LanguageContext";
+import { readImageAsDataUrl } from "../utils/image";
 
 export default function VehiclesPage() {
-  const { vehicles, users, addVehicle } = usePrototypeData();
+  const {
+    activeRole,
+    activeDriver,
+    vehicles,
+    users,
+    addVehicle,
+    updateVehicle,
+    deleteVehicle,
+  } = usePrototypeData();
+  const { showToast } = useToast();
+  const { t } = useLanguage();
   const [showForm, setShowForm] = useState(false);
-  const [notice, setNotice] = useState("");
+  const [editingVehicle, setEditingVehicle] = useState<Vehicle | null>(null);
+  const [photoDraft, setPhotoDraft] = useState<string>("");
+  const dialogRef = useRef<HTMLDialogElement>(null);
+
+  const isModalOpen = showForm || Boolean(editingVehicle);
+
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+
+    if (isModalOpen && !dialog.open) {
+      setPhotoDraft(editingVehicle?.photoUrl ?? "");
+      dialog.showModal();
+    }
+    if (!isModalOpen && dialog.open) dialog.close();
+  }, [editingVehicle?.photoUrl, isModalOpen]);
+
+  function closeModal() {
+    setShowForm(false);
+    setEditingVehicle(null);
+    setPhotoDraft("");
+  }
+
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+
+    if (showForm && !dialog.open) dialog.showModal();
+    if (!showForm && dialog.open) dialog.close();
+  }, [showForm]);
+  const visibleVehicles =
+    activeRole === "driver" && activeDriver
+      ? vehicles.filter((vehicle) => vehicle.ownerId === activeDriver.id)
+      : vehicles;
+
+  async function handleNewVehiclePhoto(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    try {
+      setPhotoDraft(await readImageAsDataUrl(file));
+    } catch (error) {
+      showToast(
+        error instanceof Error ? error.message : "Could not load image.",
+        "error",
+      );
+    }
+  }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -17,22 +77,35 @@ export default function VehiclesPage() {
       .split(",")
       .map((feature) => feature.trim())
       .filter(Boolean);
+    const status = String(data.get("status") ?? "active") as Vehicle["status"];
+
+    const payload = {
+      registration: String(data.get("registration")).trim(),
+      vehicleType: String(data.get("vehicleType")),
+      payloadKg: Number(data.get("payloadKg")),
+      cargoCategories: [cargoCategory],
+      features,
+      status,
+      ...(photoDraft ? { photoUrl: photoDraft } : {}),
+    };
 
     try {
-      await addVehicle({
-        registration: String(data.get("registration")).trim(),
-        vehicleType: String(data.get("vehicleType")),
-        payloadKg: Number(data.get("payloadKg")),
-        cargoCategories: [cargoCategory],
-        features,
-        status: "active",
-      });
+      if (editingVehicle) {
+        await updateVehicle(editingVehicle.id, {
+          ...payload,
+          photoUrl: photoDraft,
+        });
+        showToast("Vehicle updated.", "success");
+      } else {
+        await addVehicle(payload);
+        showToast("Vehicle saved. It will remain unverified until reviewed.", "success");
+      }
       form.reset();
-      setShowForm(false);
-      setNotice("Vehicle saved. It will remain unverified until reviewed.");
+      closeModal();
     } catch (error) {
-      setNotice(
+      showToast(
         error instanceof Error ? error.message : "Could not save this vehicle.",
+        "error",
       );
     }
   }
@@ -41,40 +114,69 @@ export default function VehiclesPage() {
     <div className="page">
       <div className="page-header">
         <div>
-          <p className="eyebrow">Fleet management</p>
-          <h1>Vehicles</h1>
+          <p className="eyebrow">
+            {activeRole === "driver" ? "My fleet" : "Available transport"}
+          </p>
+          <h1>
+            {activeRole === "driver"
+              ? t("vehicles.driverTitle")
+              : t("vehicles.farmerTitle")}
+          </h1>
           <p className="intro-copy">
-            Review vehicle types, payload limits, cargo suitability, and
-            verification state.
+            {activeRole === "driver"
+              ? "Manage your registered vehicles, payload limits, and cargo suitability."
+              : "Review registered vehicles, payload limits, and cargo suitability."}
           </p>
         </div>
-        <button
-          className="button"
-          type="button"
-          onClick={() => setShowForm((value) => !value)}
-        >
-          {showForm ? "Close form" : "Add a vehicle"}
-        </button>
+        {activeRole === "driver" && (
+          <button
+            className="button"
+            type="button"
+            onClick={() => setShowForm((value) => !value)}
+          >
+            {showForm ? t("action.closeForm") : t("vehicles.add")}
+          </button>
+        )}
       </div>
 
-      {notice && (
-        <p className="inline-notice" role="status">
-          {notice}
-        </p>
-      )}
-
-      {showForm && (
-        <section className="panel form-panel" aria-labelledby="vehicle-form-title">
-          <div className="panel-heading">
+      {activeRole === "driver" && isModalOpen && (
+        <dialog
+          aria-labelledby="vehicle-form-title"
+          className="profile-modal"
+          onCancel={(event) => {
+            event.preventDefault();
+            closeModal();
+          }}
+          onClick={(event) => {
+            if (event.target === event.currentTarget) closeModal();
+          }}
+          ref={dialogRef}
+        >
+          <div className="profile-modal-header">
             <div>
               <p className="eyebrow">Fleet record</p>
-              <h2 id="vehicle-form-title">Add a vehicle</h2>
+              <h2 id="vehicle-form-title">
+                {editingVehicle ? "Edit vehicle" : "Add a vehicle"}
+              </h2>
             </div>
+            <button
+              aria-label="Close vehicle form"
+              className="profile-modal-close"
+              onClick={closeModal}
+              type="button"
+            >
+              ×
+            </button>
           </div>
-          <form className="data-form" onSubmit={handleSubmit}>
+          <form
+            className="data-form"
+            key={editingVehicle?.id ?? "new-vehicle"}
+            onSubmit={handleSubmit}
+          >
             <div className="field">
               <label htmlFor="vehicle-registration">Registration</label>
               <input
+                defaultValue={editingVehicle?.registration ?? ""}
                 id="vehicle-registration"
                 name="registration"
                 required
@@ -82,7 +184,11 @@ export default function VehiclesPage() {
             </div>
             <div className="field">
               <label htmlFor="vehicle-type">Vehicle type</label>
-              <select id="vehicle-type" name="vehicleType">
+              <select
+                defaultValue={editingVehicle?.vehicleType ?? "Covered mini truck"}
+                id="vehicle-type"
+                name="vehicleType"
+              >
                 <option>Covered mini truck</option>
                 <option>Open goods vehicle</option>
                 <option>Refrigerated van</option>
@@ -92,6 +198,7 @@ export default function VehiclesPage() {
             <div className="field">
               <label htmlFor="vehicle-payload">Payload limit (kg)</label>
               <input
+                defaultValue={editingVehicle?.payloadKg ?? ""}
                 id="vehicle-payload"
                 name="payloadKg"
                 type="number"
@@ -101,20 +208,69 @@ export default function VehiclesPage() {
             </div>
             <div className="field">
               <label htmlFor="vehicle-cargo">Suitable cargo</label>
-              <select id="vehicle-cargo" name="cargoCategory">
+              <select
+                defaultValue={editingVehicle?.cargoCategories[0] ?? "vegetables"}
+                id="vehicle-cargo"
+                name="cargoCategory"
+              >
                 <option value="vegetables">Vegetables</option>
                 <option value="grains">Grains</option>
                 <option value="fruit">Fruit</option>
                 <option value="mixed">Mixed produce</option>
               </select>
             </div>
+            {editingVehicle && (
+              <div className="field">
+                <label htmlFor="vehicle-status">Vehicle status</label>
+                <select
+                  defaultValue={editingVehicle.status}
+                  id="vehicle-status"
+                  name="status"
+                >
+                  <option value="active">Active</option>
+                  <option value="maintenance">Maintenance</option>
+                  <option value="inactive">Inactive</option>
+                </select>
+              </div>
+            )}
             <div className="field form-field-wide">
               <label htmlFor="vehicle-features">Handling features</label>
               <input
+                defaultValue={editingVehicle?.features.join(", ") ?? ""}
                 id="vehicle-features"
                 name="features"
                 placeholder="Covered cargo, easy loading"
               />
+            </div>
+            <div className="field form-field-wide">
+              <label>Vehicle photo</label>
+              <div className="photo-upload-row">
+                {photoDraft ? (
+                  <img
+                    className="photo-preview"
+                    src={photoDraft}
+                    alt="Vehicle preview"
+                  />
+                ) : null}
+                <label className="photo-file-label">
+                  Upload vehicle photo
+                  <input
+                    accept="image/*"
+                    className="photo-file-input"
+                    onChange={handleNewVehiclePhoto}
+                    type="file"
+                  />
+                </label>
+                {photoDraft ? (
+                  <button
+                    className="text-button"
+                    onClick={() => setPhotoDraft("")}
+                    type="button"
+                  >
+                    Remove
+                  </button>
+                ) : null}
+              </div>
             </div>
             <p className="form-owner">
               Added vehicles start unverified until reviewed by an operator.
@@ -123,24 +279,31 @@ export default function VehiclesPage() {
               <button
                 className="button button--quiet"
                 type="button"
-                onClick={() => setShowForm(false)}
+                onClick={closeModal}
               >
                 Cancel
               </button>
               <button className="button" type="submit">
-                Add vehicle
+                {editingVehicle ? "Save changes" : "Add vehicle"}
               </button>
             </div>
           </form>
-        </section>
+        </dialog>
       )}
 
       <div className="vehicle-grid">
-        {vehicles.map((vehicle) => {
+        {visibleVehicles.map((vehicle) => {
           const owner = users.find((user) => user.id === vehicle.ownerId);
 
           return (
             <article className="vehicle-card" key={vehicle.id}>
+              {vehicle.photoUrl ? (
+                <img
+                  className="vehicle-photo"
+                  src={vehicle.photoUrl}
+                  alt={`${vehicle.vehicleType} ${vehicle.registration}`}
+                />
+              ) : null}
               <div className="vehicle-card-heading">
                 <span className="vehicle-icon" aria-hidden="true">
                   ▰
@@ -149,7 +312,16 @@ export default function VehiclesPage() {
               </div>
               <p className="eyebrow">{vehicle.registration}</p>
               <h2>{vehicle.vehicleType}</h2>
-              <p className="vehicle-owner">{owner?.name ?? "Fleet vehicle"}</p>
+              <div className="card-media-row">
+                {owner?.photoUrl ? (
+                  <img
+                    className="card-avatar-thumb"
+                    src={owner.photoUrl}
+                    alt={owner.name}
+                  />
+                ) : null}
+                <p className="vehicle-owner">{owner?.name ?? "Fleet vehicle"}</p>
+              </div>
               <div className="vehicle-specs">
                 <div>
                   <span>Payload limit</span>
@@ -172,6 +344,39 @@ export default function VehiclesPage() {
                   </span>
                 ))}
               </div>
+              {activeRole === "driver" && (
+                <div className="role-action-row">
+                  <button
+                    aria-label={`Edit ${vehicle.registration}`}
+                    className="icon-button"
+                    title="Edit"
+                    type="button"
+                    onClick={() => setEditingVehicle(vehicle)}
+                  >
+                    <EditIcon />
+                  </button>
+                  <button
+                    aria-label={`Delete ${vehicle.registration}`}
+                    className="icon-button icon-button--danger"
+                    title="Delete"
+                    type="button"
+                    onClick={() =>
+                      void deleteVehicle(vehicle.id)
+                        .then(() => showToast("Vehicle deleted.", "success"))
+                        .catch((error) =>
+                          showToast(
+                            error instanceof Error
+                              ? error.message
+                              : "Could not delete vehicle.",
+                            "error",
+                          ),
+                        )
+                    }
+                  >
+                    <TrashIcon />
+                  </button>
+                </div>
+              )}
             </article>
           );
         })}

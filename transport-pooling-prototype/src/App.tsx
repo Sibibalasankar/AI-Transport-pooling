@@ -10,8 +10,12 @@ import { useAuth } from "./auth/AuthContext";
 import { usePrototypeData } from "./data/PrototypeDataContext";
 import PageLoading from "./components/PageLoading";
 import AssistantChat from "./components/AssistantChat";
+import NotificationBell from "./components/NotificationBell";
+import ProfileMenu from "./components/ProfileMenu";
+import { useLanguage } from "./i18n/LanguageContext";
 
 const BookingsPage = lazy(() => import("./pages/BookingsPage"));
+const ContactsPage = lazy(() => import("./pages/ContactsPage"));
 const DashboardPage = lazy(() => import("./pages/DashboardPage"));
 const FindTransportPage = lazy(() => import("./pages/FindTransportPage"));
 const LandingPage = lazy(() => import("./pages/LandingPage"));
@@ -24,15 +28,25 @@ const ProviderJourneysPage = lazy(
 const TrackingPage = lazy(() => import("./pages/TrackingPage"));
 const VehiclesPage = lazy(() => import("./pages/VehiclesPage"));
 
-const navigation = [
-  { to: "/", label: "Overview", icon: "⌂", end: true },
-  { to: "/find-transport", label: "Find transport", icon: "⌕" },
-  { to: "/loads", label: "My loads", icon: "▤" },
-  { to: "/bookings", label: "Bookings & trips", icon: "↗" },
-  { to: "/tracking", label: "Live tracking", icon: "⌖" },
-  { to: "/provider/journeys", label: "Provider journeys", icon: "⇄" },
-  { to: "/vehicles", label: "Vehicles", icon: "▰" },
-  { to: "/profile", label: "Profile", icon: "◉" },
+const farmerNavigation = [
+  { to: "/", key: "nav.overview", icon: "⌂", end: true },
+  { to: "/find-transport", key: "nav.findTransport", icon: "⌕" },
+  { to: "/loads", key: "nav.myProducts", icon: "▤" },
+  { to: "/bookings", key: "nav.bookings", icon: "↗" },
+  { to: "/tracking", key: "nav.tracking", icon: "⌖" },
+  { to: "/vehicles", key: "nav.availableVehicles", icon: "▰" },
+  { to: "/contacts", key: "nav.contacts", icon: "✉" },
+  { to: "/profile", key: "nav.profile", icon: "◉" },
+];
+
+const driverNavigation = [
+  { to: "/", key: "nav.overview", icon: "⌂", end: true },
+  { to: "/loads", key: "nav.productsToPick", icon: "▤" },
+  { to: "/provider/journeys", key: "nav.myRoutes", icon: "⇄" },
+  { to: "/bookings", key: "nav.pickupRequests", icon: "↗" },
+  { to: "/vehicles", key: "nav.myVehicles", icon: "▰" },
+  { to: "/contacts", key: "nav.contacts", icon: "✉" },
+  { to: "/profile", key: "nav.profile", icon: "◉" },
 ];
 
 function BrandMark() {
@@ -58,31 +72,27 @@ function BrandMark() {
 }
 
 function AppLayout() {
-  const { currentFarmer } = usePrototypeData();
-  const { logout } = useAuth();
+  const { activeRole } = usePrototypeData();
+  const { t } = useLanguage();
+  const navigation =
+    activeRole === "farmer" ? farmerNavigation : driverNavigation;
 
   return (
     <>
       <header className="topbar">
         <NavLink className="brand" to="/" aria-label="Fieldfare home">
           <BrandMark />
-          Fieldfare
+          {t("brand.name")}
         </NavLink>
         <div className="topbar-account">
-          <span className="account-role">Farmer workspace</span>
-          <span className="account-avatar" aria-hidden="true">
-            HS
-          </span>
-          <span className="account-name">{currentFarmer.name}</span>
-          <button className="text-button sign-out-button" type="button" onClick={logout}>
-            Sign out
-          </button>
+          <NotificationBell />
+          <ProfileMenu />
         </div>
       </header>
 
       <div className="workspace">
         <aside className="sidebar">
-          <p className="sidebar-label">WORKSPACE</p>
+          <p className="sidebar-label">{t("sidebar.workspace")}</p>
           <nav className="side-nav" aria-label="Workspace navigation">
             {navigation.map((item) => (
               <NavLink
@@ -96,7 +106,7 @@ function AppLayout() {
                 <span className="side-icon" aria-hidden="true">
                   {item.icon}
                 </span>
-                {item.label}
+                {t(item.key)}
               </NavLink>
             ))}
           </nav>
@@ -104,10 +114,10 @@ function AppLayout() {
             <span className="help-mark" aria-hidden="true">
               ?
             </span>
-            <strong>Need a hand?</strong>
-            <span>Our transport support team is here to help.</span>
+            <strong>{t("sidebar.needHand")}</strong>
+            <span>{t("sidebar.supportCopy")}</span>
           </div>
-          <p className="sidebar-version">Fieldfare prototype · v0.1</p>
+          <p className="sidebar-version">Fieldfare · v0.1</p>
         </aside>
 
         <main className="app-content">
@@ -127,6 +137,7 @@ function AppLayout() {
                 element={<ProviderJourneysPage />}
               />
               <Route path="/vehicles" element={<VehiclesPage />} />
+              <Route path="/contacts" element={<ContactsPage />} />
               <Route path="/profile" element={<ProfilePage />} />
               <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>
@@ -134,7 +145,7 @@ function AppLayout() {
         </main>
       </div>
       <footer className="app-footer">
-        Prototype only · Sample transport, account, and price data
+        {t("footer.connected")}
       </footer>
       <AssistantChat />
     </>

@@ -1,5 +1,6 @@
 import { router } from 'expo-router';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useState } from 'react';
+import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import FieldfareBrand from '@/src/components/FieldfareBrand';
@@ -8,12 +9,47 @@ import { useFieldfareData } from '@/src/data/FieldfareDataContext';
 import { colors } from '@/src/theme';
 
 export default function ProfileScreen() {
-  const { data } = useFieldfareData();
+  const { data, updateProfile } = useFieldfareData();
   const farmer = data.currentFarmer;
+  const [isEditing, setIsEditing] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
+  const [error, setError] = useState('');
+  const [name, setName] = useState(farmer.name);
+  const [farmName, setFarmName] = useState(farmer.farmName);
+  const [phone, setPhone] = useState(farmer.phone);
+  const [homeRegion, setHomeRegion] = useState(farmer.homeRegion);
   const initials = farmer.name
     .split(' ')
     .map((part) => part[0])
     .join('');
+
+  function openEditor() {
+    setName(farmer.name);
+    setFarmName(farmer.farmName);
+    setPhone(farmer.phone);
+    setHomeRegion(farmer.homeRegion);
+    setError('');
+    setIsEditing(true);
+  }
+
+  async function saveProfile() {
+    if (isSaving) return;
+    setIsSaving(true);
+    setError('');
+    try {
+      await updateProfile({
+        name: name.trim(),
+        farmName: farmName.trim(),
+        phone: phone.trim(),
+        homeRegion: homeRegion.trim(),
+      });
+      setIsEditing(false);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Could not update your profile.');
+    } finally {
+      setIsSaving(false);
+    }
+  }
 
   return (
     <SafeAreaView style={styles.safeArea} edges={['top']}>
@@ -37,6 +73,52 @@ export default function ProfileScreen() {
           <Detail label="Verification" value={farmer.verified ? 'Verified' : 'Not verified'} />
         </View>
 
+        {isEditing ? (
+          <View style={styles.editorCard}>
+            <Text style={styles.editorTitle}>Edit profile details</Text>
+            <ProfileField label="Full name" onChangeText={setName} value={name} />
+            <ProfileField label="Farm name" onChangeText={setFarmName} value={farmName} />
+            <ProfileField
+              label="Home region"
+              onChangeText={setHomeRegion}
+              value={homeRegion}
+            />
+            <ProfileField
+              keyboardType="phone-pad"
+              label="Mobile number"
+              onChangeText={setPhone}
+              value={phone}
+            />
+            {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
+            <View style={styles.editorActions}>
+              <Pressable
+                accessibilityRole="button"
+                disabled={isSaving}
+                onPress={() => setIsEditing(false)}
+                style={styles.cancelButton}
+              >
+                <Text style={styles.cancelText}>Cancel</Text>
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                disabled={isSaving}
+                onPress={() => void saveProfile()}
+                style={styles.saveButton}
+              >
+                <Text style={styles.saveText}>
+                  {isSaving ? 'Saving…' : 'Save profile'}
+                </Text>
+              </Pressable>
+            </View>
+          </View>
+        ) : (
+          <FieldfareButton
+            label="Edit profile"
+            onPress={openEditor}
+            variant="secondary"
+          />
+        )}
+
         <FieldfareButton
           label="Sign out"
           onPress={() => router.replace('/')}
@@ -47,6 +129,32 @@ export default function ProfileScreen() {
         </Text>
       </ScrollView>
     </SafeAreaView>
+  );
+}
+
+function ProfileField({
+  label,
+  value,
+  onChangeText,
+  keyboardType,
+}: {
+  label: string;
+  value: string;
+  onChangeText: (value: string) => void;
+  keyboardType?: 'default' | 'phone-pad';
+}) {
+  return (
+    <View style={styles.field}>
+      <Text style={styles.fieldLabel}>{label}</Text>
+      <TextInput
+        accessibilityLabel={label}
+        keyboardType={keyboardType ?? 'default'}
+        maxLength={100}
+        onChangeText={onChangeText}
+        style={styles.input}
+        value={value}
+      />
+    </View>
   );
 }
 
@@ -127,6 +235,73 @@ const styles = StyleSheet.create({
     borderColor: colors.line,
     borderRadius: 16,
     borderWidth: 1,
+  },
+  editorCard: {
+    gap: 12,
+    marginBottom: 18,
+    padding: 16,
+    backgroundColor: colors.white,
+    borderColor: colors.line,
+    borderRadius: 16,
+    borderWidth: 1,
+  },
+  editorTitle: {
+    color: colors.ink,
+    fontSize: 16,
+    fontWeight: '800',
+  },
+  field: {
+    gap: 6,
+  },
+  fieldLabel: {
+    color: colors.ink,
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  input: {
+    minHeight: 46,
+    paddingHorizontal: 12,
+    color: colors.ink,
+    backgroundColor: '#fcfcfa',
+    borderColor: colors.line,
+    borderRadius: 10,
+    borderWidth: 1,
+    fontSize: 14,
+  },
+  editorActions: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    gap: 10,
+    marginTop: 4,
+  },
+  cancelButton: {
+    minHeight: 42,
+    justifyContent: 'center',
+    paddingHorizontal: 14,
+    backgroundColor: colors.pale,
+    borderRadius: 10,
+  },
+  cancelText: {
+    color: colors.green,
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  saveButton: {
+    minHeight: 42,
+    justifyContent: 'center',
+    paddingHorizontal: 16,
+    backgroundColor: colors.green,
+    borderRadius: 10,
+  },
+  saveText: {
+    color: colors.white,
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  error: {
+    color: '#ad3a32',
+    fontSize: 12,
+    lineHeight: 18,
   },
   detailRow: {
     minHeight: 56,

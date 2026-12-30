@@ -45,6 +45,24 @@ export default function JourneyCard({
           </span>
           <span>{driver?.name ?? "Provider"}</span>
         </div>
+        {(driver?.photoUrl || vehicle?.photoUrl) && (
+          <div className="card-media-row">
+            {driver?.photoUrl && (
+              <img
+                className="card-avatar-thumb"
+                src={driver.photoUrl}
+                alt={driver.name}
+              />
+            )}
+            {vehicle?.photoUrl && (
+              <img
+                className="card-vehicle-thumb"
+                src={vehicle.photoUrl}
+                alt={vehicle.vehicleType}
+              />
+            )}
+          </div>
+        )}
       </div>
       <div className="journey-card-action">
         <strong>{formatMoney(journey.priceEstimate)}</strong>

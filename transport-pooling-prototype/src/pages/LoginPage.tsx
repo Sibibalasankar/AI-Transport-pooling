@@ -1,6 +1,8 @@
 import { useState, type FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "../auth/AuthContext";
+import LanguageToggle from "../components/LanguageToggle";
+import { useLanguage } from "../i18n/LanguageContext";
 
 function BrandMark() {
   return (
@@ -26,6 +28,7 @@ function BrandMark() {
 
 export default function LoginPage() {
   const navigate = useNavigate();
+  const { t } = useLanguage();
   const {
     mobileNumber,
     otpRequested,
@@ -45,14 +48,24 @@ export default function LoginPage() {
     requestOtp(mobile);
   }
 
-  function handleVerifyOtp(event: FormEvent<HTMLFormElement>) {
+  async function handleVerifyOtp(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError("");
-    if (verifyOtp(otp)) {
-      navigate("/", { replace: true });
-      return;
+    try {
+      if (await verifyOtp(otp)) {
+        navigate("/", { replace: true });
+        return;
+      }
+      setError(
+        "That OTP does not match. Check the browser console and try again.",
+      );
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Could not verify your mobile number.",
+      );
     }
-    setError("That OTP does not match. Check the browser console and try again.");
   }
 
   return (
@@ -88,19 +101,22 @@ export default function LoginPage() {
 
       <section className="auth-panel" aria-labelledby="login-title">
         <div className="auth-card">
-          <p className="eyebrow">Farmer &amp; provider access</p>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12 }}>
+            <p className="eyebrow" style={{ margin: 0 }}>{t("login.access")}</p>
+            <LanguageToggle />
+          </div>
           <h2 id="login-title">
-            {otpRequested ? "Verify your number" : "Welcome back"}
+            {otpRequested ? t("login.verifyTitle") : t("login.welcome")}
           </h2>
           <p className="auth-description">
             {otpRequested
-              ? `Enter the one-time code generated for +91 ${mobileNumber}.`
-              : "Sign in with your mobile number to manage loads and journeys."}
+              ? t("login.verifyDesc", { phone: mobileNumber })
+              : t("login.welcomeDesc")}
           </p>
 
           {!otpRequested ? (
             <form className="auth-form" onSubmit={handleRequestOtp}>
-              <label htmlFor="mobile-number">Mobile number</label>
+              <label htmlFor="mobile-number">{t("login.mobileLabel")}</label>
               <div className="mobile-input">
                 <span aria-hidden="true">+91</span>
                 <input
@@ -111,7 +127,7 @@ export default function LoginPage() {
                   minLength={10}
                   name="mobile"
                   pattern="[0-9]{10}"
-                  placeholder="10-digit mobile number"
+                  placeholder={t("login.mobilePlaceholder")}
                   required
                   type="tel"
                   value={mobile}
@@ -121,12 +137,12 @@ export default function LoginPage() {
                 />
               </div>
               <button className="button auth-submit" type="submit">
-                Get OTP
+                {t("login.getOtp")}
               </button>
             </form>
           ) : (
             <form className="auth-form" onSubmit={handleVerifyOtp}>
-              <label htmlFor="one-time-code">One-time password</label>
+              <label htmlFor="one-time-code">{t("login.otpLabel")}</label>
               <input
                 autoComplete="one-time-code"
                 autoFocus
@@ -136,7 +152,7 @@ export default function LoginPage() {
                 minLength={6}
                 name="otp"
                 pattern="[0-9]{6}"
-                placeholder="Enter 6-digit OTP"
+                placeholder={t("login.otpPlaceholder")}
                 required
                 type="text"
                 value={otp}
@@ -154,10 +170,10 @@ export default function LoginPage() {
                   }}
                   type="checkbox"
                 />
-                <span>Auto-fill the generated OTP</span>
+                <span>{t("login.autofill")}</span>
               </label>
               <button className="button auth-submit" type="submit">
-                Verify &amp; continue
+                {t("login.verifyBtn")}
               </button>
               <button
                 className="text-button"
@@ -170,7 +186,7 @@ export default function LoginPage() {
                   cancelOtp();
                 }}
               >
-                Use a different number
+                {t("login.differentNum")}
               </button>
             </form>
           )}
@@ -180,10 +196,29 @@ export default function LoginPage() {
               {error}
             </p>
           )}
-          <p className="auth-prototype-note" role="status">
-            Prototype sign-in only. No SMS is sent. The OTP is printed in the
-            browser&apos;s developer console.
-          </p>
+          {!otpRequested && (
+            <div
+              className="auth-prototype-note role-action-row"
+              role="group"
+              aria-label="Quick fill role"
+            >
+              <button
+                type="button"
+                className="text-button"
+                onClick={() => setMobile("9876543210")}
+              >
+                {t("login.farmer")}
+              </button>
+              <span aria-hidden="true">·</span>
+              <button
+                type="button"
+                className="text-button"
+                onClick={() => setMobile("9876510384")}
+              >
+                {t("login.driver")}
+              </button>
+            </div>
+          )}
         </div>
       </section>
     </main>
