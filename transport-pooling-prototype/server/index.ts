@@ -3,9 +3,15 @@ import express, {
   type ErrorRequestHandler,
   type Request,
 } from "express";
-import { randomUUID } from "node:crypto";
+import { randomInt, randomUUID } from "node:crypto";
 import type { Document } from "mongodb";
 import { connectToDatabase, closeDatabase } from "./db.js";
+import {
+  getRedisClient,
+  redisDel,
+  redisGetJson,
+  redisSetJson,
+} from "./redis.js";
 import {
   answerWithRag,
   checkDelayRisks,
@@ -421,6 +427,130 @@ app.post("/api/auth/login", async (req, res) => {
   res.json({ user: matchedUser });
 });
 
+app.post("/api/auth/request-otp", async (req, res) => {
+  const body = objectBody(req);
+  const phone = normalizePhone(requiredString(body, "phone", 30));
+  if (phone.length !== 10) {
+    throw Object.assign(new Error("Enter a valid 10-digit mobile number."), {
+      status: 400,
+    });
+  }
+
+  const users = await getDocuments<User>("users");
+  const matchedUser = users.find(
+    (user) => normalizePhone(user.phone) === phone,
+  );
+  if (!matchedUser) {
+    throw Object.assign(
+      new Error(`No registered account found for +91 ${phone}.`),
+      { status: 404 },
+    );
+  }
+
+  const code = String(randomInt(100_000, 1_000_000));
+  await redisSetJson(
+    `otp:${phone}`,
+    { code, attempts: 0, userId: matchedUser.id },
+    300,
+  );
+
+  let smsDelivered = false;
+  const fast2SmsKey = process.env.FAST2SMS_API_KEY?.trim();
+  if (fast2SmsKey) {
+    try {
+      const smsRes = await fetch("https://www.fast2sms.com/dev/bulkV2", {
+        method: "POST",
+        headers: {
+          authorization: fast2SmsKey,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          route: "otp",
+          variables_values: code,
+          numbers: phone,
+        }),
+      });
+      smsDelivered = smsRes.ok;
+    } catch {
+      smsDelivered = false;
+    }
+  }
+
+  console.info(`[Fieldfare Auth] OTP for +91 ${phone}: ${code} (Redis TTL 300s)`);
+  res.json({
+    sent: true,
+    expiresInSeconds: 300,
+    smsDelivered,
+    ...(smsDelivered ? {} : { devOtp: code }),
+  });
+});
+
+app.post("/api/auth/verify-otp", async (req, res) => {
+  const body = objectBody(req);
+  const phone = normalizePhone(requiredString(body, "phone", 30));
+  const otp = requiredString(body, "otp", 10).trim();
+  if (phone.length !== 10 || !/^\d{6}$/.test(otp)) {
+    throw Object.assign(new Error("Enter a valid 10-digit phone and 6-digit OTP."), {
+      status: 400,
+    });
+  }
+
+  const record = await redisGetJson<{
+    code: string;
+    attempts: number;
+    userId: string;
+  }>(`otp:${phone}`);
+  if (!record) {
+    throw Object.assign(new Error("OTP expired or not requested. Request a new OTP."), {
+      status: 401,
+    });
+  }
+
+  if (record.attempts >= 5) {
+    await redisDel(`otp:${phone}`);
+    throw Object.assign(new Error("Too many invalid attempts. Request a new OTP."), {
+      status: 429,
+    });
+  }
+
+  if (record.code !== otp) {
+    await redisSetJson(
+      `otp:${phone}`,
+      { ...record, attempts: record.attempts + 1 },
+      300,
+    );
+    throw Object.assign(new Error("Incorrect OTP. Please try again."), {
+      status: 401,
+    });
+  }
+
+  await redisDel(`otp:${phone}`);
+  const user = await getDocument<User>("users", record.userId);
+  if (!user) {
+    throw Object.assign(new Error("Account not found."), { status: 404 });
+  }
+
+  const sessionToken = randomUUID();
+  await redisSetJson(
+    `session:${sessionToken}`,
+    { userId: user.id, role: user.role, phone },
+    604_800,
+  );
+  res.json({ user, sessionToken });
+});
+
+app.post("/api/auth/logout", async (req, res) => {
+  const body = isRecord(req.body) ? req.body : {};
+  const token =
+    typeof body.sessionToken === "string"
+      ? body.sessionToken.trim()
+      : req.headers.authorization?.replace(/^Bearer\s+/i, "").trim();
+  if (token) {
+    await redisDel(`session:${token}`);
+  }
+  res.json({ loggedOut: true });
+});
+
 app.get("/api/dashboard", async (_req, res) => {
   res.json(await getDashboardAnalytics());
 });
@@ -540,13 +670,29 @@ app.get("/api/ai/insights", async (req, res) => {
   const userId =
     typeof req.query.userId === "string" ? req.query.userId : undefined;
   const lang = req.query.lang === "ta" ? "ta" : "en";
+  const cacheKey = `ai:insights:${role}:${lang}`;
+  const cached = await redisGetJson<unknown>(cacheKey);
+  if (cached) {
+    res.json(cached);
+    return;
+  }
   const db = await connectToDatabase();
-  res.json(await getAiDashboardInsights(db, { role, userId, lang }));
+  const result = await getAiDashboardInsights(db, { role, userId, lang });
+  await redisSetJson(cacheKey, result, 60);
+  res.json(result);
 });
 
 app.get("/api/ai/delay-alerts", async (_req, res) => {
+  const cacheKey = "ai:delay-alerts";
+  const cached = await redisGetJson<unknown>(cacheKey);
+  if (cached) {
+    res.json(cached);
+    return;
+  }
   const db = await connectToDatabase();
-  res.json(await checkDelayRisks(db));
+  const result = await checkDelayRisks(db);
+  await redisSetJson(cacheKey, result, 30);
+  res.json(result);
 });
 
 app.post("/api/ai/transcribe", async (req, res) => {
@@ -1576,6 +1722,17 @@ app.delete("/api/journeys/:id", async (req, res) => {
 });
 
 app.patch("/api/vehicles/:id", async (req, res) => {
+  const vehicleId = String(req.params.id);
+  const dbCheck = await connectToDatabase();
+  const inTransitJourney = await dbCheck
+    .collection<StoredDocument>("journeys")
+    .findOne({ vehicleId, status: "in_transit" });
+  if (inTransitJourney) {
+    throw Object.assign(
+      new Error("Cannot edit a vehicle while it is in transit."),
+      { status: 409 },
+    );
+  }
   const body = objectBody(req);
   const updates: Record<string, unknown> = {};
 
@@ -1646,7 +1803,6 @@ app.patch("/api/vehicles/:id", async (req, res) => {
     });
   }
 
-  const vehicleId = String(req.params.id);
   const existing = await getDocument<Vehicle>("vehicles", vehicleId);
   if (!existing) {
     throw Object.assign(new Error("Vehicle was not found."), { status: 404 });
@@ -1738,6 +1894,7 @@ app.use(errorHandler);
 
 const server = app.listen(port, "0.0.0.0", () => {
   console.info(`Fieldfare API listening on port ${port}.`);
+  getRedisClient();
 });
 
 async function shutdown(): Promise<void> {

@@ -14,7 +14,7 @@ interface AuthContextValue {
   authenticatedUserId: string | null;
   mobileNumber: string;
   otpRequested: boolean;
-  requestOtp: (mobileNumber: string) => void;
+  requestOtp: (mobileNumber: string) => Promise<void>;
   getPendingOtp: () => string;
   cancelOtp: () => void;
   verifyOtp: (otp: string) => Promise<boolean>;
@@ -38,34 +38,52 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const isAuthenticated = Boolean(authenticatedUserId);
 
-  function requestOtp(number: string) {
-    const otp = String(Math.floor(100_000 + Math.random() * 900_000));
+  async function requestOtp(number: string): Promise<void> {
+    const response = await fetch(`${apiBaseUrl}/auth/request-otp`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ phone: number }),
+    });
+    const body = (await response.json().catch(() => null)) as {
+      sent?: boolean;
+      devOtp?: string;
+      error?: string;
+    } | null;
+
+    if (!response.ok || !body?.sent) {
+      throw new Error(body?.error ?? "Could not send OTP.");
+    }
+
     setMobileNumber(number);
-    setPendingOtp(otp);
+    setPendingOtp(body.devOtp ?? "");
     setOtpRequested(true);
-    console.info(`[Fieldfare] OTP for +91 ${number}: ${otp}`);
+    if (body.devOtp) {
+      console.info(`[Fieldfare] OTP for +91 ${number}: ${body.devOtp}`);
+    }
   }
 
   async function verifyOtp(otp: string): Promise<boolean> {
-    if (!pendingOtp || otp !== pendingOtp) return false;
-
-    const response = await fetch(`${apiBaseUrl}/auth/login`, {
+    const response = await fetch(`${apiBaseUrl}/auth/verify-otp`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ phone: mobileNumber }),
+      body: JSON.stringify({ phone: mobileNumber, otp }),
     });
     const body = (await response.json().catch(() => null)) as {
       user?: User;
+      sessionToken?: string;
       error?: string;
     } | null;
 
     if (!response.ok || !body?.user) {
       throw new Error(
-        body?.error ?? "Could not find an account for this mobile number.",
+        body?.error ?? "That OTP does not match or has expired.",
       );
     }
 
     localStorage.setItem("fieldfare-user-id", body.user.id);
+    if (body.sessionToken) {
+      localStorage.setItem("fieldfare-session-token", body.sessionToken);
+    }
     setAuthenticatedUserId(body.user.id);
     setOtpRequested(false);
     setPendingOtp("");
@@ -105,7 +123,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }
 
   function logout() {
+    const token = localStorage.getItem("fieldfare-session-token");
+    if (token) {
+      void fetch(`${apiBaseUrl}/auth/logout`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ sessionToken: token }),
+      }).catch(() => {});
+    }
     localStorage.removeItem("fieldfare-user-id");
+    localStorage.removeItem("fieldfare-session-token");
     setAuthenticatedUserId(null);
     setMobileNumber("");
     setPendingOtp("");

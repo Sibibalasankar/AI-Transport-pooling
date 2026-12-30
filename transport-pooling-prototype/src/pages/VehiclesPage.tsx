@@ -12,6 +12,7 @@ export default function VehiclesPage() {
     activeRole,
     activeDriver,
     vehicles,
+    journeys,
     users,
     addVehicle,
     updateVehicle,
@@ -407,39 +408,46 @@ export default function VehiclesPage() {
                   </span>
                 ))}
               </div>
-              {activeRole === "driver" && (
-                <div className="role-action-row">
-                  <button
-                    aria-label={`Edit ${vehicle.registration}`}
-                    className="icon-button"
-                    title="Edit"
-                    type="button"
-                    onClick={() => setEditingVehicle(vehicle)}
-                  >
-                    <EditIcon />
-                  </button>
-                  <button
-                    aria-label={`Delete ${vehicle.registration}`}
-                    className="icon-button icon-button--danger"
-                    title="Delete"
-                    type="button"
-                    onClick={() =>
-                      void deleteVehicle(vehicle.id)
-                        .then(() => showToast("Vehicle deleted.", "success"))
-                        .catch((error) =>
-                          showToast(
-                            error instanceof Error
-                              ? error.message
-                              : "Could not delete vehicle.",
-                            "error",
-                          ),
-                        )
-                    }
-                  >
-                    <TrashIcon />
-                  </button>
-                </div>
-              )}
+              {activeRole === "driver" &&
+                (journeys.some(
+                  (j) => j.vehicleId === vehicle.id && j.status === "in_transit",
+                ) ? (
+                  <p className="muted-copy" style={{ margin: "8px 0 0", fontSize: 12.5 }}>
+                    In transit · editing &amp; deletion locked
+                  </p>
+                ) : (
+                  <div className="role-action-row">
+                    <button
+                      aria-label={`Edit ${vehicle.registration}`}
+                      className="icon-button"
+                      title="Edit"
+                      type="button"
+                      onClick={() => setEditingVehicle(vehicle)}
+                    >
+                      <EditIcon />
+                    </button>
+                    <button
+                      aria-label={`Delete ${vehicle.registration}`}
+                      className="icon-button icon-button--danger"
+                      title="Delete"
+                      type="button"
+                      onClick={() =>
+                        void deleteVehicle(vehicle.id)
+                          .then(() => showToast("Vehicle deleted.", "success"))
+                          .catch((error) =>
+                            showToast(
+                              error instanceof Error
+                                ? error.message
+                                : "Could not delete vehicle.",
+                              "error",
+                            ),
+                          )
+                      }
+                    >
+                      <TrashIcon />
+                    </button>
+                  </div>
+                ))}
             </article>
           );
         })}

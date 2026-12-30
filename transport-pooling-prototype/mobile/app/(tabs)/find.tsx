@@ -69,6 +69,7 @@ export default function FindScreen() {
   const [reg, setReg] = useState('');
   const [vType, setVType] = useState('Covered mini truck');
   const [payload, setPayload] = useState('');
+  const [rcNumber, setRcNumber] = useState('');
 
   if (activeRole === 'driver' && activeDriver) {
     const driverJourneys = data.journeys.filter(
@@ -122,10 +123,12 @@ export default function FindScreen() {
           cargoCategories: ['vegetables'],
           features: ['Covered cargo'],
           status: 'active',
+          ...(rcNumber.trim() ? { rcNumber: rcNumber.trim().toUpperCase() } : {}),
         });
         setShowVehicleModal(false);
         setReg('');
         setPayload('');
+        setRcNumber('');
         showToast('Vehicle added.', 'success');
       } catch (e) {
         showToast(e instanceof Error ? e.message : 'Could not add vehicle.', 'error');
@@ -223,26 +226,40 @@ export default function FindScreen() {
             </Pressable>
           </View>
 
-          {driverVehicles.map((v) => (
-            <View key={v.id} style={styles.vehicleCard}>
-              <View style={styles.vehicleInfo}>
-                <Text style={styles.vehicleTitle}>{v.vehicleType}</Text>
-                <Text style={styles.vehicleSub}>
-                  {v.registration} · {v.payloadKg} kg · {t(`status.${v.status}`)}
-                </Text>
+          {driverVehicles.map((v) => {
+            const isInTransit = data.journeys.some(
+              (j) => j.vehicleId === v.id && j.status === 'in_transit',
+            );
+            return (
+              <View key={v.id} style={styles.vehicleCard}>
+                <View style={styles.vehicleInfo}>
+                  <Text style={styles.vehicleTitle}>
+                    {v.vehicleType} {v.verified ? '✓' : ''}
+                  </Text>
+                  <Text style={styles.vehicleSub}>
+                    {v.registration} · {v.payloadKg} kg · {t(`status.${v.status}`)}
+                    {v.rcNumber ? ` · RC ${v.rcNumber}` : ''}
+                  </Text>
+                </View>
+                {isInTransit ? (
+                  <Text style={{ fontSize: 12, color: colors.muted, fontWeight: '600' }}>
+                    In transit · locked
+                  </Text>
+                ) : (
+                  <Pressable
+                    onPress={() =>
+                      void deleteVehicle(v.id)
+                        .then(() => showToast('Vehicle deleted.', 'success'))
+                        .catch((e) => showToast(e.message, 'error'))
+                    }
+                    style={[styles.smallBtn, styles.dangerBtn]}
+                  >
+                    <Text style={styles.dangerText}>{t('action.delete')}</Text>
+                  </Pressable>
+                )}
               </View>
-              <Pressable
-                onPress={() =>
-                  void deleteVehicle(v.id)
-                    .then(() => showToast('Vehicle deleted.', 'success'))
-                    .catch((e) => showToast(e.message, 'error'))
-                }
-                style={[styles.smallBtn, styles.dangerBtn]}
-              >
-                <Text style={styles.dangerText}>{t('action.delete')}</Text>
-              </Pressable>
-            </View>
-          ))}
+            );
+          })}
         </ScrollView>
 
         <Modal visible={showRouteModal} transparent animationType="slide">
@@ -272,6 +289,7 @@ export default function FindScreen() {
               <TextInput placeholder="Registration (e.g. TN 49 AB 1234)" value={reg} onChangeText={setReg} style={styles.input} />
               <TextInput placeholder="Vehicle type" value={vType} onChangeText={setVType} style={styles.input} />
               <TextInput placeholder="Payload (kg)" keyboardType="number-pad" value={payload} onChangeText={setPayload} style={styles.input} />
+              <TextInput placeholder="RC / Permit Number (optional)" value={rcNumber} onChangeText={setRcNumber} style={styles.input} />
               <View style={styles.modalActions}>
                 <Pressable onPress={() => setShowVehicleModal(false)} style={styles.cancelBtn}>
                   <Text>{t('action.cancel')}</Text>

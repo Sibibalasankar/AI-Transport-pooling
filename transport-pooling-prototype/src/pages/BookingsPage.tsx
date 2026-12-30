@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import StatusPill from "../components/StatusPill";
 import { MessageIcon, PhoneIcon, TrashIcon } from "../components/ActionIcons";
@@ -29,6 +29,22 @@ export default function BookingsPage() {
   const [ratingBooking, setRatingBooking] = useState<Booking | null>(null);
   const [ratingStars, setRatingStars] = useState(5);
   const [ratingReview, setRatingReview] = useState("");
+  const payDialogRef = useRef<HTMLDialogElement>(null);
+  const rateDialogRef = useRef<HTMLDialogElement>(null);
+
+  useEffect(() => {
+    const dialog = payDialogRef.current;
+    if (!dialog) return;
+    if (payingBooking && !dialog.open) dialog.showModal();
+    if (!payingBooking && dialog.open) dialog.close();
+  }, [payingBooking]);
+
+  useEffect(() => {
+    const dialog = rateDialogRef.current;
+    if (!dialog) return;
+    if (ratingBooking && !dialog.open) dialog.showModal();
+    if (!ratingBooking && dialog.open) dialog.close();
+  }, [ratingBooking]);
 
   function printReceipt(booking: Booking) {
     const journey = journeys.find((j) => j.id === booking.journeyId);
@@ -373,10 +389,14 @@ export default function BookingsPage() {
         <dialog
           aria-labelledby="pay-modal-title"
           className="profile-modal"
-          open
+          onCancel={(e) => {
+            e.preventDefault();
+            setPayingBooking(null);
+          }}
           onClick={(e) => {
             if (e.target === e.currentTarget) setPayingBooking(null);
           }}
+          ref={payDialogRef}
         >
           <div className="profile-modal-header">
             <div>
@@ -449,10 +469,14 @@ export default function BookingsPage() {
         <dialog
           aria-labelledby="rate-modal-title"
           className="profile-modal"
-          open
+          onCancel={(e) => {
+            e.preventDefault();
+            setRatingBooking(null);
+          }}
           onClick={(e) => {
             if (e.target === e.currentTarget) setRatingBooking(null);
           }}
+          ref={rateDialogRef}
         >
           <div className="profile-modal-header">
             <div>

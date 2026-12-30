@@ -71,10 +71,16 @@ export default function LoginPage() {
     }
   }
 
-  function handleRequestOtp(event: FormEvent<HTMLFormElement>) {
+  async function handleRequestOtp(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError("");
-    requestOtp(mobile);
+    try {
+      await requestOtp(mobile);
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Could not request OTP.",
+      );
+    }
   }
 
   async function handleVerifyOtp(event: FormEvent<HTMLFormElement>) {
