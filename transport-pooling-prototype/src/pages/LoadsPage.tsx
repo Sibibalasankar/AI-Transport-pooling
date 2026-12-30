@@ -1,7 +1,11 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { Link } from "react-router-dom";
 import StatusPill from "../components/StatusPill";
+import { EditIcon, TrashIcon } from "../components/ActionIcons";
+import { useToast } from "../components/ToastContext";
 import { usePrototypeData } from "../data/PrototypeDataContext";
-import type { CargoCategory } from "../models";
+import { useLanguage } from "../i18n/LanguageContext";
+import type { CargoCategory, LoadRequest } from "../models";
 import { formatDate, formatMoney, getFutureDateInputValue } from "../utils/format";
 
 export default function LoadsPage() {
@@ -11,10 +15,32 @@ export default function LoadsPage() {
     loadRequests,
     users,
     createLoad,
+    updateLoad,
     updateLoadStatus,
+    deleteLoad,
   } = usePrototypeData();
+  const { showToast } = useToast();
+  const { t } = useLanguage();
   const [showForm, setShowForm] = useState(false);
-  const [createdNotice, setCreatedNotice] = useState("");
+  const [editingLoad, setEditingLoad] = useState<LoadRequest | null>(null);
+  const [statusFilter, setStatusFilter] = useState<string>("");
+  const [categoryFilter, setCategoryFilter] = useState<string>("");
+  const dialogRef = useRef<HTMLDialogElement>(null);
+
+  const isModalOpen = showForm || Boolean(editingLoad);
+
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+
+    if (isModalOpen && !dialog.open) dialog.showModal();
+    if (!isModalOpen && dialog.open) dialog.close();
+  }, [isModalOpen]);
+
+  function closeModal() {
+    setShowForm(false);
+    setEditingLoad(null);
+  }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -24,33 +50,60 @@ export default function LoadsPage() {
     const weightKg = Number(data.get("weightKg"));
     const budget = Number(data.get("budget"));
 
+    const payload = {
+      pickup: String(data.get("pickup")).trim(),
+      destination: String(data.get("destination")).trim(),
+      cargoCategory,
+      cargoLabel: String(data.get("cargoLabel")).trim(),
+      weightKg,
+      requestedDate: new Date(`${data.get("requestedDate")}T12:00:00`).toISOString(),
+      budget,
+    };
+
     try {
-      await createLoad({
-        pickup: String(data.get("pickup")).trim(),
-        destination: String(data.get("destination")).trim(),
-        cargoCategory,
-        cargoLabel: String(data.get("cargoLabel")).trim(),
-        weightKg,
-        requestedDate: new Date(`${data.get("requestedDate")}T12:00:00`).toISOString(),
-        budget,
-      });
+      if (editingLoad) {
+        await updateLoad(editingLoad.id, payload);
+        showToast("Load request updated.", "success");
+      } else {
+        await createLoad(payload);
+        showToast("Load request saved.", "success");
+      }
       form.reset();
-      setShowForm(false);
-      setCreatedNotice("Load request saved.");
+      closeModal();
     } catch (error) {
-      setCreatedNotice(
+      showToast(
         error instanceof Error ? error.message : "Could not save this load.",
+        "error",
       );
     }
   }
 
-  async function handleDriverStatusChange(loadId: string, status: "matched" | "in_transit" | "delivered") {
+  const filteredLoads = loadRequests.filter((load) => {
+    const statusOk = !statusFilter || load.status === statusFilter;
+    const categoryOk = !categoryFilter || load.cargoCategory === categoryFilter;
+    return statusOk && categoryOk;
+  });
+
+  const sortedLoads =
+    activeRole === "driver"
+      ? [...filteredLoads].sort((a, b) => {
+          if (a.status === "open" && b.status !== "open") return -1;
+          if (a.status !== "open" && b.status === "open") return 1;
+          return 0;
+        })
+      : filteredLoads;
+
+  async function handleDriverStatusChange(
+    loadId: string,
+    status: "matched" | "in_transit" | "delivered" | "cancelled",
+  ) {
     try {
       await updateLoadStatus(loadId, status);
-      setCreatedNotice(`Load updated to ${status.replace("_", " ")}.`);
+      showToast(`Load updated to ${status.replace("_", " ")}.`, "success");
     } catch (error) {
-      setCreatedNotice(
+      showToast(
         error instanceof Error ? error.message : "Could not update load status.",
+        "error",
       );
     }
   }
@@ -63,12 +116,14 @@ export default function LoadsPage() {
             {activeRole === "driver" ? "Available cargo" : "Farmer requests"}
           </p>
           <h1>
-            {activeRole === "driver" ? "Products to pick" : "My products & loads"}
+            {activeRole === "driver"
+              ? t("loads.driverTitle")
+              : t("loads.farmerTitle")}
           </h1>
           <p className="intro-copy">
             {activeRole === "driver"
-              ? "Browse produce listed by farmers and accept loads for pickup."
-              : "List produce you need to move and track its matching status."}
+              ? t("loads.driverIntro")
+              : t("loads.farmerIntro")}
           </p>
         </div>
         {activeRole === "farmer" && (
@@ -77,41 +132,82 @@ export default function LoadsPage() {
             type="button"
             onClick={() => setShowForm((value) => !value)}
           >
-            {showForm ? "Close form" : "Post a load"}
+            {showForm ? t("action.closeForm") : t("loads.postLoad")}
           </button>
         )}
       </div>
 
-      {createdNotice && (
-        <p className="inline-notice" role="status">
-          {createdNotice}
-        </p>
-      )}
-
-      {activeRole === "farmer" && showForm && (
-        <section className="panel form-panel" aria-labelledby="load-form-title">
-          <div className="panel-heading">
+      {activeRole === "farmer" && isModalOpen && (
+        <dialog
+          aria-labelledby="load-form-title"
+          className="profile-modal"
+          onCancel={(event) => {
+            event.preventDefault();
+            closeModal();
+          }}
+          onClick={(event) => {
+            if (event.target === event.currentTarget) closeModal();
+          }}
+          ref={dialogRef}
+        >
+          <div className="profile-modal-header">
             <div>
-              <p className="eyebrow">New request</p>
-              <h2 id="load-form-title">What do you need to move?</h2>
+              <p className="eyebrow">
+                {editingLoad ? "Edit request" : "New request"}
+              </p>
+              <h2 id="load-form-title">
+                {editingLoad ? "Update load details" : "What do you need to move?"}
+              </h2>
             </div>
+            <button
+              aria-label="Close load form"
+              className="profile-modal-close"
+              onClick={closeModal}
+              type="button"
+            >
+              ×
+            </button>
           </div>
-          <form className="data-form" onSubmit={handleSubmit}>
+          <form
+            className="data-form"
+            key={editingLoad?.id ?? "new-load"}
+            onSubmit={handleSubmit}
+          >
             <div className="field">
               <label htmlFor="load-pickup">Pickup area</label>
-              <input id="load-pickup" name="pickup" required />
+              <input
+                defaultValue={editingLoad?.pickup ?? ""}
+                id="load-pickup"
+                name="pickup"
+                required
+              />
             </div>
             <div className="field">
               <label htmlFor="load-destination">Destination</label>
-              <input id="load-destination" name="destination" required />
+              <input
+                defaultValue={editingLoad?.destination ?? ""}
+                id="load-destination"
+                name="destination"
+                required
+              />
             </div>
             <div className="field">
               <label htmlFor="load-cargo-label">Produce</label>
-              <input id="load-cargo-label" name="cargoLabel" required />
+              <input
+                defaultValue={editingLoad?.cargoLabel ?? ""}
+                id="load-cargo-label"
+                name="cargoLabel"
+                required
+              />
             </div>
             <div className="field">
               <label htmlFor="load-category">Cargo category</label>
-              <select id="load-category" name="cargoCategory" required>
+              <select
+                defaultValue={editingLoad?.cargoCategory ?? "vegetables"}
+                id="load-category"
+                name="cargoCategory"
+                required
+              >
                 <option value="vegetables">Vegetables</option>
                 <option value="grains">Grains</option>
                 <option value="fruit">Fruit</option>
@@ -121,6 +217,7 @@ export default function LoadsPage() {
             <div className="field">
               <label htmlFor="load-weight">Approx. weight (kg)</label>
               <input
+                defaultValue={editingLoad?.weightKg ?? ""}
                 id="load-weight"
                 name="weightKg"
                 type="number"
@@ -131,6 +228,7 @@ export default function LoadsPage() {
             <div className="field">
               <label htmlFor="load-budget">Budget estimate (₹)</label>
               <input
+                defaultValue={editingLoad?.budget ?? ""}
                 id="load-budget"
                 name="budget"
                 type="number"
@@ -141,10 +239,15 @@ export default function LoadsPage() {
             <div className="field">
               <label htmlFor="load-date">Preferred date</label>
               <input
+                defaultValue={
+                  editingLoad
+                    ? editingLoad.requestedDate.slice(0, 10)
+                    : getFutureDateInputValue(1)
+                }
                 id="load-date"
                 name="requestedDate"
                 type="date"
-                min={getFutureDateInputValue(0)}
+                min={editingLoad ? undefined : getFutureDateInputValue(0)}
                 required
               />
             </div>
@@ -155,23 +258,48 @@ export default function LoadsPage() {
               <button
                 className="button button--quiet"
                 type="button"
-                onClick={() => setShowForm(false)}
+                onClick={closeModal}
               >
                 Cancel
               </button>
               <button className="button" type="submit">
-                Add load
+                {editingLoad ? "Save changes" : "Add load"}
               </button>
             </div>
           </form>
-        </section>
+        </dialog>
       )}
 
       <div className="section-title-row">
         <h2>
           {activeRole === "driver" ? "Available products" : "Load requests"}
         </h2>
-        <span className="results-count">{loadRequests.length} total</span>
+        <div className="role-action-row">
+          <select
+            aria-label="Filter by status"
+            value={statusFilter}
+            onChange={(event) => setStatusFilter(event.target.value)}
+          >
+            <option value="">{t("loads.allStatuses")}</option>
+            <option value="open">{t("status.open")}</option>
+            <option value="matched">{t("status.matched")}</option>
+            <option value="in_transit">{t("status.in_transit")}</option>
+            <option value="delivered">{t("status.delivered")}</option>
+            <option value="cancelled">{t("status.cancelled")}</option>
+          </select>
+          <select
+            aria-label="Filter by cargo category"
+            value={categoryFilter}
+            onChange={(event) => setCategoryFilter(event.target.value)}
+          >
+            <option value="">{t("loads.allCategories")}</option>
+            <option value="vegetables">{t("cargo.vegetables")}</option>
+            <option value="grains">{t("cargo.grains")}</option>
+            <option value="fruit">{t("cargo.fruit")}</option>
+            <option value="mixed">{t("cargo.mixed")}</option>
+          </select>
+          <span className="results-count">{sortedLoads.length} showing</span>
+        </div>
       </div>
       <div className="table-wrap">
         <table className="data-table">
@@ -183,11 +311,11 @@ export default function LoadsPage() {
               <th scope="col">Preferred date</th>
               <th scope="col">Budget</th>
               <th scope="col">Status</th>
-              {activeRole === "driver" && <th scope="col">Action</th>}
+              <th scope="col">Action</th>
             </tr>
           </thead>
           <tbody>
-            {loadRequests.map((load) => {
+            {sortedLoads.map((load) => {
               const farmer = users.find((user) => user.id === load.farmerId);
               return (
                 <tr key={load.id}>
@@ -210,43 +338,102 @@ export default function LoadsPage() {
                   <td>
                     <StatusPill status={load.status} />
                   </td>
-                  {activeRole === "driver" && (
-                    <td>
-                      {load.status === "open" && (
-                        <button
-                          className="button button--quiet"
-                          type="button"
-                          onClick={() =>
-                            void handleDriverStatusChange(load.id, "matched")
-                          }
-                        >
-                          Pick up
-                        </button>
-                      )}
-                      {load.status === "matched" && (
-                        <button
-                          className="button button--quiet"
-                          type="button"
-                          onClick={() =>
-                            void handleDriverStatusChange(load.id, "in_transit")
-                          }
-                        >
-                          Start transit
-                        </button>
-                      )}
-                      {load.status === "in_transit" && (
-                        <button
-                          className="button button--quiet"
-                          type="button"
-                          onClick={() =>
-                            void handleDriverStatusChange(load.id, "delivered")
-                          }
-                        >
-                          Deliver
-                        </button>
-                      )}
-                    </td>
-                  )}
+                  <td>
+                    {activeRole === "farmer" && (
+                      <div className="role-action-row" style={{ marginTop: 0 }}>
+                        {load.status === "open" && (
+                          <>
+                            <button
+                              aria-label={`Edit ${load.cargoLabel}`}
+                              className="icon-button"
+                              title="Edit"
+                              type="button"
+                              onClick={() => setEditingLoad(load)}
+                            >
+                              <EditIcon />
+                            </button>
+                            <button
+                              className="button button--quiet"
+                              type="button"
+                              onClick={() =>
+                                void handleDriverStatusChange(load.id, "cancelled")
+                              }
+                            >
+                              Cancel
+                            </button>
+                          </>
+                        )}
+                        {(load.status === "open" ||
+                          load.status === "cancelled") && (
+                          <button
+                            aria-label={`Delete ${load.cargoLabel}`}
+                            className="icon-button icon-button--danger"
+                            title="Delete"
+                            type="button"
+                            onClick={() =>
+                              void deleteLoad(load.id)
+                                .then(() => showToast("Load deleted.", "success"))
+                                .catch((error) =>
+                                  showToast(
+                                    error instanceof Error
+                                      ? error.message
+                                      : "Could not delete load.",
+                                    "error",
+                                  ),
+                                )
+                            }
+                          >
+                            <TrashIcon />
+                          </button>
+                        )}
+                        {load.status === "in_transit" && (
+                          <Link
+                            className="button button--quiet"
+                            to={`/tracking/${load.id}`}
+                          >
+                            Track
+                          </Link>
+                        )}
+                      </div>
+                    )}
+                    {activeRole === "driver" && (
+                      <div className="role-action-row" style={{ marginTop: 0 }}>
+                        {load.status === "open" && (
+                          <button
+                            className="button button--quiet"
+                            type="button"
+                            onClick={() =>
+                              void handleDriverStatusChange(load.id, "matched")
+                            }
+                          >
+                            {t("loads.pickUp")}
+                          </button>
+                        )}
+                        {load.status === "matched" && (
+                          <button
+                            className="button button--quiet"
+                            type="button"
+                            onClick={() =>
+                              void handleDriverStatusChange(load.id, "in_transit")
+                            }
+                          >
+                            {t("loads.startTransit")}
+                          </button>
+                        )}
+                        {load.status === "in_transit" && (
+                          <button
+                            className="button button--quiet"
+                            type="button"
+                            onClick={() =>
+                              void handleDriverStatusChange(load.id, "delivered")
+                            }
+                          >
+                            {t("loads.deliver")}
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </td>
                 </tr>
               );
             })}

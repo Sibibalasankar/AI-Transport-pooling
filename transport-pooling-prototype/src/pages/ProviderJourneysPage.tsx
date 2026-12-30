@@ -1,22 +1,53 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { Link } from "react-router-dom";
 import JourneyCard from "../components/JourneyCard";
+import { EditIcon, TrashIcon } from "../components/ActionIcons";
+import { useToast } from "../components/ToastContext";
 import { usePrototypeData } from "../data/PrototypeDataContext";
-import type { CargoCategory } from "../models";
+import { useLanguage } from "../i18n/LanguageContext";
+import type { CargoCategory, Journey } from "../models";
 import { getFutureDateInputValue } from "../utils/format";
 
 export default function ProviderJourneysPage() {
-  const { activeRole, activeDriver, journeys, vehicles, publishJourney } =
-    usePrototypeData();
+  const {
+    activeRole,
+    activeDriver,
+    journeys,
+    vehicles,
+    publishJourney,
+    updateJourney,
+    updateJourneyStatus,
+    deleteJourney,
+  } = usePrototypeData();
+  const { showToast } = useToast();
+  const { t } = useLanguage();
   const [showForm, setShowForm] = useState(false);
-  const [notice, setNotice] = useState("");
+  const [editingJourney, setEditingJourney] = useState<Journey | null>(null);
+  const dialogRef = useRef<HTMLDialogElement>(null);
+
+  const isModalOpen = showForm || Boolean(editingJourney);
+
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+
+    if (isModalOpen && !dialog.open) dialog.showModal();
+    if (!isModalOpen && dialog.open) dialog.close();
+  }, [isModalOpen]);
+
+  function closeModal() {
+    setShowForm(false);
+    setEditingJourney(null);
+  }
   const visibleJourneys =
     activeRole === "driver" && activeDriver
       ? journeys.filter((journey) => journey.driverId === activeDriver.id)
       : journeys;
-  const selectableVehicles =
+  const selectableVehicles = (
     activeRole === "driver" && activeDriver
       ? vehicles.filter((vehicle) => vehicle.ownerId === activeDriver.id)
-      : vehicles;
+      : vehicles
+  ).filter((vehicle) => vehicle.status === "active");
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -29,25 +60,41 @@ export default function ProviderJourneysPage() {
     );
     const arrivalAt = new Date(departureAt.getTime() + 4 * 60 * 60 * 1000);
 
+    const origin = String(data.get("origin")).trim();
+    const destination = String(data.get("destination")).trim();
+    const stops = String(data.get("intermediateStops") ?? "")
+      .split(",")
+      .map((stop) => stop.trim())
+      .filter(Boolean);
+    if (origin.toLowerCase() === destination.toLowerCase()) {
+      showToast("Starting point and destination must be different.", "error");
+      return;
+    }
+
+    const payload = {
+      vehicleId: String(data.get("vehicleId")),
+      route: [origin, ...stops, destination],
+      departureAt: departureAt.toISOString(),
+      arrivalAt: arrivalAt.toISOString(),
+      capacityKg,
+      cargoCategories: [cargoCategory],
+      priceEstimate: Number(data.get("priceEstimate")),
+    };
+
     try {
-      await publishJourney({
-        vehicleId: String(data.get("vehicleId")),
-        route: [
-          String(data.get("origin")).trim(),
-          String(data.get("destination")).trim(),
-        ],
-        departureAt: departureAt.toISOString(),
-        arrivalAt: arrivalAt.toISOString(),
-        capacityKg,
-        cargoCategories: [cargoCategory],
-        priceEstimate: Number(data.get("priceEstimate")),
-      });
+      if (editingJourney) {
+        await updateJourney(editingJourney.id, payload);
+        showToast("Journey updated.", "success");
+      } else {
+        await publishJourney(payload);
+        showToast("Journey saved and shared with Fieldfare users.", "success");
+      }
       form.reset();
-      setShowForm(false);
-      setNotice("Journey saved and shared with Fieldfare users.");
+      closeModal();
     } catch (error) {
-      setNotice(
+      showToast(
         error instanceof Error ? error.message : "Could not save this journey.",
+        "error",
       );
     }
   }
@@ -57,7 +104,7 @@ export default function ProviderJourneysPage() {
       <div className="page-header">
         <div>
           <p className="eyebrow">Transport provider workspace</p>
-          <h1>Provider journeys</h1>
+          <h1>{t("journeys.title")}</h1>
           <p className="intro-copy">
             Publish planned routes and show the spare capacity available for
             pooling.
@@ -68,36 +115,100 @@ export default function ProviderJourneysPage() {
           type="button"
           onClick={() => setShowForm((value) => !value)}
         >
-          {showForm ? "Close form" : "Publish a journey"}
+          {showForm ? t("action.closeForm") : t("journeys.publish")}
         </button>
       </div>
 
-      {notice && (
-        <p className="inline-notice" role="status">
-          {notice}
-        </p>
-      )}
-
-      {showForm && (
-        <section className="panel form-panel" aria-labelledby="journey-form-title">
-          <div className="panel-heading">
+      {isModalOpen && (
+        <dialog
+          aria-labelledby="journey-form-title"
+          className="profile-modal"
+          onCancel={(event) => {
+            event.preventDefault();
+            closeModal();
+          }}
+          onClick={(event) => {
+            if (event.target === event.currentTarget) closeModal();
+          }}
+          ref={dialogRef}
+        >
+          <div className="profile-modal-header">
             <div>
-              <p className="eyebrow">New route</p>
-              <h2 id="journey-form-title">Share planned vehicle capacity</h2>
+              <p className="eyebrow">
+                {editingJourney ? "Edit route" : "New route"}
+              </p>
+              <h2 id="journey-form-title">
+                {editingJourney
+                  ? "Update planned route"
+                  : "Share planned vehicle capacity"}
+              </h2>
             </div>
+            <button
+              aria-label="Close journey form"
+              className="profile-modal-close"
+              onClick={closeModal}
+              type="button"
+            >
+              ×
+            </button>
           </div>
-          <form className="data-form" onSubmit={handleSubmit}>
+          {selectableVehicles.length === 0 ? (
+            <div className="empty-state">
+              <strong>No vehicles registered</strong>
+              Add a vehicle in <Link to="/vehicles">My vehicles</Link> before
+              publishing a route.
+            </div>
+          ) : (
+            <form
+              className="data-form"
+              key={editingJourney?.id ?? "new-journey"}
+              onSubmit={handleSubmit}
+            >
             <div className="field">
               <label htmlFor="journey-origin">Starting point</label>
-              <input id="journey-origin" name="origin" required />
+              <input
+                defaultValue={editingJourney?.route[0] ?? ""}
+                id="journey-origin"
+                name="origin"
+                required
+              />
             </div>
             <div className="field">
               <label htmlFor="journey-destination">Destination</label>
-              <input id="journey-destination" name="destination" required />
+              <input
+                defaultValue={
+                  editingJourney
+                    ? editingJourney.route[editingJourney.route.length - 1]
+                    : ""
+                }
+                id="journey-destination"
+                name="destination"
+                required
+              />
+            </div>
+            <div className="field form-field-wide">
+              <label htmlFor="journey-stops">
+                Intermediate stops (optional, comma-separated)
+              </label>
+              <input
+                defaultValue={
+                  editingJourney && editingJourney.route.length > 2
+                    ? editingJourney.route.slice(1, -1).join(", ")
+                    : ""
+                }
+                id="journey-stops"
+                name="intermediateStops"
+                placeholder="e.g. Kumbakonam, Viluppuram"
+              />
             </div>
             <div className="field">
               <label htmlFor="journey-vehicle">Vehicle</label>
-              <select id="journey-vehicle" name="vehicleId" required>
+              <select
+                defaultValue={editingJourney?.vehicleId ?? selectableVehicles[0]?.id}
+                id="journey-vehicle"
+                name="vehicleId"
+                required
+              >
                 {selectableVehicles.map((vehicle) => (
                   <option key={vehicle.id} value={vehicle.id}>
                     {vehicle.registration} · {vehicle.vehicleType}
@@ -107,7 +218,12 @@ export default function ProviderJourneysPage() {
             </div>
             <div className="field">
               <label htmlFor="journey-cargo">Suitable cargo</label>
-              <select id="journey-cargo" name="cargoCategory" required>
+              <select
+                defaultValue={editingJourney?.cargoCategories[0] ?? "vegetables"}
+                id="journey-cargo"
+                name="cargoCategory"
+                required
+              >
                 <option value="vegetables">Vegetables</option>
                 <option value="grains">Grains</option>
                 <option value="fruit">Fruit</option>
@@ -117,6 +233,7 @@ export default function ProviderJourneysPage() {
             <div className="field">
               <label htmlFor="journey-capacity">Available capacity (kg)</label>
               <input
+                defaultValue={editingJourney?.capacityKg ?? ""}
                 id="journey-capacity"
                 name="capacityKg"
                 type="number"
@@ -127,6 +244,7 @@ export default function ProviderJourneysPage() {
             <div className="field">
               <label htmlFor="journey-price">Estimated contribution (₹)</label>
               <input
+                defaultValue={editingJourney?.priceEstimate ?? ""}
                 id="journey-price"
                 name="priceEstimate"
                 type="number"
@@ -137,16 +255,26 @@ export default function ProviderJourneysPage() {
             <div className="field">
               <label htmlFor="journey-date">Departure date</label>
               <input
+                defaultValue={
+                  editingJourney
+                    ? editingJourney.departureAt.slice(0, 10)
+                    : getFutureDateInputValue(1)
+                }
                 id="journey-date"
                 name="departureDate"
                 type="date"
-                min={getFutureDateInputValue(0)}
+                min={editingJourney ? undefined : getFutureDateInputValue(0)}
                 required
               />
             </div>
             <div className="field">
               <label htmlFor="journey-time">Departure time</label>
               <input
+                defaultValue={
+                  editingJourney
+                    ? editingJourney.departureAt.slice(11, 16)
+                    : "06:30"
+                }
                 id="journey-time"
                 name="departureTime"
                 type="time"
@@ -160,16 +288,17 @@ export default function ProviderJourneysPage() {
               <button
                 className="button button--quiet"
                 type="button"
-                onClick={() => setShowForm(false)}
+                onClick={closeModal}
               >
                 Cancel
               </button>
               <button className="button" type="submit">
-                Publish journey
+                {editingJourney ? "Save changes" : "Publish journey"}
               </button>
             </div>
           </form>
-        </section>
+          )}
+        </dialog>
       )}
 
       <div className="section-title-row">
@@ -178,7 +307,109 @@ export default function ProviderJourneysPage() {
       </div>
       <div className="journey-list">
         {visibleJourneys.map((journey) => (
-          <JourneyCard key={journey.id} journey={journey} />
+          <div key={journey.id}>
+            <JourneyCard journey={journey} />
+            {activeRole === "driver" && (
+              <div className="role-action-row">
+                {(journey.status === "open" || journey.status === "full") && (
+                  <>
+                    <button
+                      aria-label="Edit journey"
+                      className="icon-button"
+                      title="Edit"
+                      type="button"
+                      onClick={() => setEditingJourney(journey)}
+                    >
+                      <EditIcon />
+                    </button>
+                    <button
+                      className="button button--quiet"
+                      type="button"
+                      onClick={() =>
+                        void updateJourneyStatus(journey.id, "in_transit")
+                          .then(() =>
+                            showToast("Journey marked in transit.", "success"),
+                          )
+                          .catch((error) =>
+                            showToast(
+                              error instanceof Error
+                                ? error.message
+                                : "Could not update journey.",
+                              "error",
+                            ),
+                          )
+                      }
+                    >
+                      {t("journeys.startTransit")}
+                    </button>
+                    <button
+                      className="button button--quiet"
+                      type="button"
+                      onClick={() =>
+                        void updateJourneyStatus(journey.id, "cancelled")
+                          .then(() => showToast("Journey cancelled.", "success"))
+                          .catch((error) =>
+                            showToast(
+                              error instanceof Error
+                                ? error.message
+                                : "Could not cancel journey.",
+                              "error",
+                            ),
+                          )
+                      }
+                    >
+                      {t("journeys.cancelRoute")}
+                    </button>
+                  </>
+                )}
+                {journey.status === "in_transit" && (
+                  <button
+                    className="button button--quiet"
+                    type="button"
+                    onClick={() =>
+                      void updateJourneyStatus(journey.id, "completed")
+                        .then(() =>
+                          showToast("Journey marked completed.", "success"),
+                        )
+                        .catch((error) =>
+                          showToast(
+                            error instanceof Error
+                              ? error.message
+                              : "Could not complete journey.",
+                            "error",
+                          ),
+                        )
+                    }
+                  >
+                    {t("journeys.markCompleted")}
+                  </button>
+                )}
+                {journey.status !== "in_transit" &&
+                  journey.status !== "completed" && (
+                  <button
+                    aria-label="Delete journey"
+                    className="icon-button icon-button--danger"
+                    title="Delete"
+                    type="button"
+                    onClick={() =>
+                      void deleteJourney(journey.id)
+                        .then(() => showToast("Journey deleted.", "success"))
+                        .catch((error) =>
+                          showToast(
+                            error instanceof Error
+                              ? error.message
+                              : "Could not delete journey.",
+                            "error",
+                          ),
+                        )
+                    }
+                  >
+                    <TrashIcon />
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
         ))}
       </div>
       <div className="provider-note">

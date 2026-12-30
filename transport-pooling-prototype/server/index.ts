@@ -7,16 +7,22 @@ import { randomUUID } from "node:crypto";
 import type { Document } from "mongodb";
 import { connectToDatabase, closeDatabase } from "./db.js";
 import type {
+  AppNotification,
   Booking,
   BookingStatus,
   BookingStatusStat,
   CargoCategory,
   CargoVolumeStat,
+  Coordinate,
   DashboardAnalytics,
+  DirectMessage,
   Farmer,
   Journey,
+  JourneyStatus,
   LoadRequest,
   LoadStatus,
+  NotificationCategory,
+  TrackingUpdate,
   User,
   Vehicle,
 } from "../src/models.js";
@@ -38,6 +44,70 @@ const loadStatuses: LoadStatus[] = [
   "delivered",
   "cancelled",
 ];
+const journeyStatuses: JourneyStatus[] = [
+  "open",
+  "full",
+  "in_transit",
+  "completed",
+  "cancelled",
+];
+const vehicleStatuses: Vehicle["status"][] = [
+  "active",
+  "maintenance",
+  "inactive",
+];
+
+const cityCoordinates: Record<string, Coordinate> = {
+  thanjavur: { latitude: 10.787, longitude: 79.1378 },
+  kumbakonam: { latitude: 10.9617, longitude: 79.3881 },
+  viluppuram: { latitude: 11.9401, longitude: 79.4861 },
+  chennai: { latitude: 13.0827, longitude: 80.2707 },
+  "chennai koyambedu": { latitude: 13.0694, longitude: 80.1948 },
+  madurai: { latitude: 9.9252, longitude: 78.1198 },
+  trichy: { latitude: 10.7905, longitude: 78.7047 },
+  tiruchirappalli: { latitude: 10.7905, longitude: 78.7047 },
+  coimbatore: { latitude: 11.0168, longitude: 76.9558 },
+  thudiyalur: { latitude: 11.0802, longitude: 76.9415 },
+  salem: { latitude: 11.6643, longitude: 78.146 },
+  erode: { latitude: 11.341, longitude: 77.7172 },
+  dindigul: { latitude: 10.3624, longitude: 77.9695 },
+  tirunelveli: { latitude: 8.7139, longitude: 77.7567 },
+  vellore: { latitude: 12.9165, longitude: 79.1325 },
+  nagapattinam: { latitude: 10.7672, longitude: 79.8449 },
+  karur: { latitude: 10.9601, longitude: 78.0766 },
+};
+
+function resolveCityCoordinate(label: string, index: number): Coordinate {
+  const normalized = label.trim().toLowerCase();
+  for (const [key, coords] of Object.entries(cityCoordinates)) {
+    if (normalized.includes(key)) return coords;
+  }
+  return {
+    latitude: 10.8 + index * 0.45,
+    longitude: 78.8 + index * 0.35,
+  };
+}
+
+function interpolateCoordinate(
+  points: Coordinate[],
+  progressPercent: number,
+): Coordinate {
+  if (points.length === 0) return { latitude: 11.0, longitude: 79.0 };
+  if (points.length === 1 || progressPercent <= 0) return points[0];
+  if (progressPercent >= 100) return points[points.length - 1];
+
+  const scaled = (progressPercent / 100) * (points.length - 1);
+  const idx = Math.min(points.length - 2, Math.floor(scaled));
+  const t = scaled - idx;
+  return {
+    latitude: Number(
+      (points[idx].latitude + (points[idx + 1].latitude - points[idx].latitude) * t).toFixed(4),
+    ),
+    longitude: Number(
+      (points[idx].longitude + (points[idx + 1].longitude - points[idx].longitude) * t).toFixed(4),
+    ),
+  };
+}
 type StoredDocument = Document & { _id: string };
 
 app.use(
@@ -47,7 +117,7 @@ app.use(
       .map((origin) => origin.trim()),
   }),
 );
-app.use(express.json({ limit: "32kb" }));
+app.use(express.json({ limit: "2mb" }));
 app.use((_req, res, next) => {
   res.setHeader("Cache-Control", "no-store");
   next();
@@ -94,6 +164,20 @@ function requiredCategory(value: unknown): CargoCategory {
   return value as CargoCategory;
 }
 
+function optionalPhotoUrl(body: Record<string, unknown>): string | undefined {
+  if (!("photoUrl" in body)) return undefined;
+  const value = body.photoUrl;
+  if (value === null || value === "") return "";
+  if (
+    typeof value !== "string" ||
+    value.length > 1_500_000 ||
+    !/^(data:image\/|https?:\/\/|\/)/.test(value)
+  ) {
+    throw Object.assign(new Error("Invalid photo format."), { status: 400 });
+  }
+  return value;
+}
+
 function objectBody(req: Request): Record<string, unknown> {
   if (!isRecord(req.body)) {
     throw Object.assign(new Error("A JSON object body is required."), {
@@ -119,6 +203,58 @@ async function getDocument<T>(
   return db
     .collection<StoredDocument>(collectionName)
     .findOne({ _id: id }, { projection: { _id: 0 } }) as Promise<T | null>;
+}
+
+async function createNotifications(
+  recipientIds: string[],
+  payload: {
+    title: string;
+    message: string;
+    category: NotificationCategory;
+    linkPath: string;
+  },
+): Promise<void> {
+  const uniqueRecipients = [...new Set(recipientIds.filter(Boolean))];
+  if (uniqueRecipients.length === 0) return;
+
+  const db = await connectToDatabase();
+  const createdAt = new Date().toISOString();
+  const docs = uniqueRecipients.map((recipientId) => {
+    const id = randomUUID();
+    const notification: AppNotification = {
+      id,
+      recipientId,
+      title: payload.title,
+      message: payload.message,
+      category: payload.category,
+      linkPath: payload.linkPath,
+      read: false,
+      createdAt,
+    };
+    return { _id: id, ...notification };
+  });
+
+  await db.collection<StoredDocument>("notifications").insertMany(docs);
+}
+
+async function broadcastNotification(
+  payload: {
+    title: string;
+    message: string;
+    category: NotificationCategory;
+    linkPath: string;
+  },
+  roleFilter?: User["role"],
+  excludeUserId?: string,
+): Promise<void> {
+  const users = await getDocuments<User>("users");
+  const recipients = users
+    .filter(
+      (user) =>
+        (!roleFilter || user.role === roleFilter) && user.id !== excludeUserId,
+    )
+    .map((user) => user.id);
+  await createNotifications(recipients, payload);
 }
 
 async function getDashboardAnalytics(): Promise<DashboardAnalytics> {
@@ -181,10 +317,37 @@ async function getDashboardAnalytics(): Promise<DashboardAnalytics> {
   };
 }
 
+function normalizePhone(phone: string): string {
+  return phone.replace(/\D/g, "").slice(-10);
+}
+
 app.get("/api/health", async (_req, res) => {
   const db = await connectToDatabase();
   await db.command({ ping: 1 });
   res.json({ status: "ok" });
+});
+
+app.post("/api/auth/login", async (req, res) => {
+  const body = objectBody(req);
+  const phone = normalizePhone(requiredString(body, "phone", 30));
+  if (phone.length !== 10) {
+    throw Object.assign(new Error("Enter a valid 10-digit mobile number."), {
+      status: 400,
+    });
+  }
+
+  const users = await getDocuments<User>("users");
+  const matchedUser = users.find(
+    (user) => normalizePhone(user.phone) === phone,
+  );
+  if (!matchedUser) {
+    throw Object.assign(
+      new Error(`No registered account found for +91 ${phone}.`),
+      { status: 404 },
+    );
+  }
+
+  res.json({ user: matchedUser });
 });
 
 app.get("/api/dashboard", async (_req, res) => {
@@ -192,6 +355,7 @@ app.get("/api/dashboard", async (_req, res) => {
 });
 
 app.get("/api/bootstrap", async (_req, res) => {
+  const db = await connectToDatabase();
   const [
     currentFarmer,
     users,
@@ -200,6 +364,8 @@ app.get("/api/bootstrap", async (_req, res) => {
     bookings,
     vehicles,
     trackingUpdates,
+    notifications,
+    messages,
     dashboard,
   ] = await Promise.all([
     getDocument<Farmer>("farmers", "farmer-kavitha"),
@@ -209,6 +375,18 @@ app.get("/api/bootstrap", async (_req, res) => {
     getDocuments<Booking>("bookings"),
     getDocuments<Vehicle>("vehicles"),
     getDocuments("trackingUpdates"),
+    db
+      .collection<StoredDocument>("notifications")
+      .find({}, { projection: { _id: 0 } })
+      .sort({ createdAt: -1 })
+      .limit(100)
+      .toArray() as unknown as Promise<AppNotification[]>,
+    db
+      .collection<StoredDocument>("messages")
+      .find({}, { projection: { _id: 0 } })
+      .sort({ createdAt: 1 })
+      .limit(500)
+      .toArray() as unknown as Promise<DirectMessage[]>,
     getDashboardAnalytics(),
   ]);
 
@@ -229,21 +407,103 @@ app.get("/api/bootstrap", async (_req, res) => {
     bookings,
     vehicles,
     trackingUpdates,
+    notifications,
+    messages,
     dashboard,
   });
 });
 
+app.post("/api/messages", async (req, res) => {
+  const body = objectBody(req);
+  const senderId = requiredString(body, "senderId", 100);
+  const recipientId = requiredString(body, "recipientId", 100);
+  const text = requiredString(body, "text", 1000);
+
+  if (senderId === recipientId) {
+    throw Object.assign(new Error("Cannot send a message to yourself."), {
+      status: 400,
+    });
+  }
+
+  const [sender, recipient] = await Promise.all([
+    getDocument<User>("users", senderId),
+    getDocument<User>("users", recipientId),
+  ]);
+  if (!sender || !recipient) {
+    throw Object.assign(new Error("Sender or recipient was not found."), {
+      status: 404,
+    });
+  }
+
+  const message: DirectMessage = {
+    id: randomUUID(),
+    senderId,
+    recipientId,
+    text,
+    createdAt: new Date().toISOString(),
+  };
+
+  const db = await connectToDatabase();
+  await db
+    .collection<StoredDocument>("messages")
+    .insertOne({ _id: message.id, ...message });
+
+  await createNotifications([recipientId], {
+    title: `New message from ${sender.name}`,
+    message: text.length > 80 ? `${text.slice(0, 77)}...` : text,
+    category: "message",
+    linkPath: `/contacts?user=${encodeURIComponent(senderId)}`,
+  });
+
+  res.status(201).json(message);
+});
+
+app.patch("/api/notifications/read-all", async (req, res) => {
+  const body = objectBody(req);
+  const recipientId = requiredString(body, "recipientId", 100);
+  const db = await connectToDatabase();
+  await db
+    .collection<StoredDocument>("notifications")
+    .updateMany({ recipientId, read: false }, { $set: { read: true } });
+  res.json({ updated: true });
+});
+
+app.patch("/api/notifications/:id/read", async (req, res) => {
+  const notificationId = String(req.params.id);
+  const db = await connectToDatabase();
+  await db
+    .collection<StoredDocument>("notifications")
+    .updateOne({ _id: notificationId }, { $set: { read: true } });
+  res.json(await getDocument<AppNotification>("notifications", notificationId));
+});
+
+app.delete("/api/notifications/:id", async (req, res) => {
+  const notificationId = String(req.params.id);
+  const db = await connectToDatabase();
+  await db
+    .collection<StoredDocument>("notifications")
+    .deleteOne({ _id: notificationId });
+  res.json({ deleted: true, id: notificationId });
+});
+
 app.patch("/api/profile", async (req, res) => {
   const body = objectBody(req);
-  const profile = {
+  const photoUrl = optionalPhotoUrl(body);
+  const profile: Record<string, unknown> = {
     name: requiredString(body, "name", 100),
     farmName: requiredString(body, "farmName", 100),
     phone: requiredString(body, "phone", 40),
     homeRegion: requiredString(body, "homeRegion", 100),
   };
+  if (photoUrl !== undefined) {
+    profile.photoUrl = photoUrl;
+  }
   const db = await connectToDatabase();
   const result = await db
     .collection<StoredDocument>("farmers")
+    .updateOne({ _id: "farmer-kavitha" }, { $set: profile });
+  await db
+    .collection<StoredDocument>("users")
     .updateOne({ _id: "farmer-kavitha" }, { $set: profile });
 
   if (!result.matchedCount) {
@@ -257,9 +517,13 @@ app.patch("/api/profile", async (req, res) => {
 
 app.post("/api/load-requests", async (req, res) => {
   const body = objectBody(req);
+  const farmerId =
+    typeof body.farmerId === "string" && body.farmerId.trim()
+      ? body.farmerId.trim()
+      : "farmer-kavitha";
   const load: LoadRequest = {
     id: randomUUID(),
-    farmerId: "farmer-kavitha",
+    farmerId,
     pickup: requiredString(body, "pickup"),
     destination: requiredString(body, "destination"),
     cargoCategory: requiredCategory(body.cargoCategory),
@@ -271,6 +535,16 @@ app.post("/api/load-requests", async (req, res) => {
   };
   const db = await connectToDatabase();
   await db.collection<StoredDocument>("loadRequests").insertOne({ _id: load.id, ...load });
+  await broadcastNotification(
+    {
+      title: "New produce load posted",
+      message: `${load.cargoLabel} (${load.weightKg} kg) · ${load.pickup} → ${load.destination}`,
+      category: "load",
+      linkPath: "/loads",
+    },
+    undefined,
+    farmerId,
+  );
   res.status(201).json(load);
 });
 
@@ -284,25 +558,82 @@ app.post("/api/bookings", async (req, res) => {
     });
   }
 
-  const weightKg = Math.min(200, journey.remainingCapacityKg);
-  if (weightKg <= 0) {
-    throw Object.assign(new Error("This journey has no remaining capacity."), {
-      status: 409,
+  const farmerId =
+    typeof body.farmerId === "string" && body.farmerId.trim()
+      ? body.farmerId.trim()
+      : "farmer-kavitha";
+
+  const db = await connectToDatabase();
+  const duplicate = await db
+    .collection<StoredDocument>("bookings")
+    .findOne({
+      journeyId: journey.id,
+      farmerId,
+      status: { $in: ["requested", "accepted", "in_transit"] },
     });
+  if (duplicate) {
+    throw Object.assign(
+      new Error("You already have an active booking request for this journey."),
+      { status: 409 },
+    );
   }
+
+  let loadRequestId: string | null = null;
+  let defaultWeight = Math.min(200, journey.remainingCapacityKg);
+
+  if (typeof body.loadRequestId === "string" && body.loadRequestId.trim()) {
+    const load = await getDocument<LoadRequest>(
+      "loadRequests",
+      body.loadRequestId.trim(),
+    );
+    if (!load) {
+      throw Object.assign(new Error("Selected load request was not found."), {
+        status: 404,
+      });
+    }
+    loadRequestId = load.id;
+    defaultWeight = load.weightKg;
+  }
+
+  const weightKg =
+    typeof body.weightKg === "number"
+      ? requiredNumber(body, "weightKg", 1)
+      : defaultWeight;
+
+  if (weightKg <= 0 || weightKg > journey.remainingCapacityKg) {
+    throw Object.assign(
+      new Error(
+        `Requested weight (${weightKg} kg) exceeds available journey space (${journey.remainingCapacityKg} kg).`,
+      ),
+      { status: 409 },
+    );
+  }
+
+  const scaledPrice =
+    journey.capacityKg > 0
+      ? Math.max(
+          1,
+          Math.round((journey.priceEstimate * weightKg) / journey.capacityKg),
+        )
+      : journey.priceEstimate;
 
   const booking: Booking = {
     id: randomUUID(),
     journeyId: journey.id,
-    loadRequestId: null,
-    farmerId: "farmer-kavitha",
+    loadRequestId,
+    farmerId,
     weightKg,
-    priceEstimate: journey.priceEstimate,
+    priceEstimate: scaledPrice,
     status: "requested",
     requestedAt: new Date().toISOString(),
   };
-  const db = await connectToDatabase();
   await db.collection<StoredDocument>("bookings").insertOne({ _id: booking.id, ...booking });
+  await createNotifications([journey.driverId], {
+    title: "New pickup request",
+    message: `${weightKg} kg requested on ${journey.route[0]} → ${journey.route[journey.route.length - 1]}`,
+    category: "booking",
+    linkPath: "/bookings",
+  });
   res.status(201).json(booking);
 });
 
@@ -367,6 +698,16 @@ app.post("/api/journeys", async (req, res) => {
   };
   const db = await connectToDatabase();
   await db.collection<StoredDocument>("journeys").insertOne({ _id: journey.id, ...journey });
+  await broadcastNotification(
+    {
+      title: "New transport route published",
+      message: `${journey.route[0]} → ${journey.route[journey.route.length - 1]} (${journey.capacityKg} kg available)`,
+      category: "journey",
+      linkPath: "/find-transport",
+    },
+    undefined,
+    journey.driverId,
+  );
   res.status(201).json(journey);
 });
 
@@ -399,6 +740,8 @@ app.post("/api/vehicles", async (req, res) => {
       ? body.ownerId.trim()
       : "farmer-kavitha";
 
+  const photoUrl = optionalPhotoUrl(body);
+
   const vehicle: Vehicle = {
     id: randomUUID(),
     ownerId,
@@ -409,9 +752,20 @@ app.post("/api/vehicles", async (req, res) => {
     features: (featuresValue as string[]).map((feature) => feature.trim()).filter(Boolean),
     verified: false,
     status: "active",
+    ...(photoUrl ? { photoUrl } : {}),
   };
   const db = await connectToDatabase();
   await db.collection<StoredDocument>("vehicles").insertOne({ _id: vehicle.id, ...vehicle });
+  await broadcastNotification(
+    {
+      title: "New vehicle added",
+      message: `${vehicle.vehicleType} (${vehicle.registration}) · ${vehicle.payloadKg} kg capacity`,
+      category: "vehicle",
+      linkPath: "/vehicles",
+    },
+    undefined,
+    ownerId,
+  );
   res.status(201).json(vehicle);
 });
 
@@ -430,51 +784,620 @@ app.patch("/api/bookings/:id", async (req, res) => {
     throw Object.assign(new Error("Booking was not found."), { status: 404 });
   }
 
-  const db = await connectToDatabase();
-  await db
-    .collection<StoredDocument>("bookings")
-    .updateOne({ _id: bookingId }, { $set: { status: status as BookingStatus } });
+  const allowedTransitions: Record<BookingStatus, BookingStatus[]> = {
+    requested: ["accepted", "cancelled"],
+    accepted: ["in_transit", "cancelled"],
+    in_transit: ["completed", "cancelled"],
+    completed: [],
+    cancelled: [],
+  };
 
-  if (existing.status === "requested" && status === "accepted") {
-    const journey = await getDocument<Journey>("journeys", existing.journeyId);
-    if (journey) {
-      const nextRemaining = Math.max(0, journey.remainingCapacityKg - existing.weightKg);
-      await db.collection<StoredDocument>("journeys").updateOne(
-        { _id: journey.id },
-        {
-          $set: {
-            remainingCapacityKg: nextRemaining,
-            status: nextRemaining === 0 ? "full" : journey.status,
-          },
-        },
+  const nextStatus = status as BookingStatus;
+  if (existing.status === nextStatus) {
+    res.json(existing);
+    return;
+  }
+  if (!allowedTransitions[existing.status].includes(nextStatus)) {
+    throw Object.assign(
+      new Error(`Cannot change booking from ${existing.status} to ${nextStatus}.`),
+      { status: 409 },
+    );
+  }
+
+  const db = await connectToDatabase();
+  const journey = await getDocument<Journey>("journeys", existing.journeyId);
+
+  if (existing.status === "requested" && nextStatus === "accepted" && journey) {
+    if (journey.remainingCapacityKg < existing.weightKg) {
+      throw Object.assign(
+        new Error(
+          `Not enough remaining capacity (${journey.remainingCapacityKg} kg) for this ${existing.weightKg} kg booking.`,
+        ),
+        { status: 409 },
       );
     }
+    const nextRemaining = Math.max(0, journey.remainingCapacityKg - existing.weightKg);
+    await db.collection<StoredDocument>("journeys").updateOne(
+      { _id: journey.id },
+      {
+        $set: {
+          remainingCapacityKg: nextRemaining,
+          status: nextRemaining === 0 ? "full" : journey.status,
+        },
+      },
+    );
   }
+
+  if (
+    (existing.status === "accepted" || existing.status === "in_transit") &&
+    nextStatus === "cancelled" &&
+    journey
+  ) {
+    const restored = Math.min(
+      journey.capacityKg,
+      journey.remainingCapacityKg + existing.weightKg,
+    );
+    await db.collection<StoredDocument>("journeys").updateOne(
+      { _id: journey.id },
+      {
+        $set: {
+          remainingCapacityKg: restored,
+          status: journey.status === "full" && restored > 0 ? "open" : journey.status,
+        },
+      },
+    );
+  }
+
+  await db
+    .collection<StoredDocument>("bookings")
+    .updateOne({ _id: bookingId }, { $set: { status: nextStatus } });
+
+  if (existing.loadRequestId) {
+    const linkedLoadStatus: Partial<Record<BookingStatus, LoadStatus>> = {
+      accepted: "matched",
+      in_transit: "in_transit",
+      completed: "delivered",
+      cancelled: "open",
+    };
+    const nextLoadStatus = linkedLoadStatus[nextStatus];
+    if (nextLoadStatus) {
+      await db
+        .collection<StoredDocument>("loadRequests")
+        .updateOne({ _id: existing.loadRequestId }, { $set: { status: nextLoadStatus } });
+    }
+  }
+
+  if (nextStatus === "in_transit" && journey) {
+    const existingTracking = await db
+      .collection<StoredDocument>("trackingUpdates")
+      .findOne({ _id: bookingId });
+    if (!existingTracking) {
+      const routeLabels = journey.route;
+      const routeCoordinates = routeLabels.map(resolveCityCoordinate);
+      const progressPercent = 25;
+      const tracking: TrackingUpdate = {
+        bookingId,
+        routeCoordinates,
+        routeLabels,
+        currentLocation: interpolateCoordinate(routeCoordinates, progressPercent),
+        currentArea: `Near ${routeLabels[0]}`,
+        eta: "Approx. 3 hrs 30 mins",
+        progressPercent,
+        lastUpdatedAt: new Date().toISOString(),
+      };
+      await db
+        .collection<StoredDocument>("trackingUpdates")
+        .insertOne({ _id: bookingId, ...tracking });
+    }
+  }
+
+  const routeLabel = journey
+    ? `${journey.route[0]} → ${journey.route[journey.route.length - 1]}`
+    : "your trip";
+  const bookingStatusTitles: Record<BookingStatus, string> = {
+    requested: "Booking requested",
+    accepted: "Booking accepted",
+    in_transit: "Trip is now in transit",
+    completed: "Trip completed",
+    cancelled: "Booking cancelled",
+  };
+  const notifyRecipients =
+    nextStatus === "cancelled" && journey
+      ? [existing.farmerId, journey.driverId]
+      : [existing.farmerId];
+  await createNotifications(notifyRecipients, {
+    title: bookingStatusTitles[nextStatus],
+    message: `${existing.weightKg} kg on ${routeLabel}`,
+    category: "booking",
+    linkPath: nextStatus === "in_transit" ? `/tracking/${bookingId}` : "/bookings",
+  });
 
   res.json(await getDocument<Booking>("bookings", bookingId));
 });
 
-app.patch("/api/load-requests/:id", async (req, res) => {
+app.patch("/api/tracking/:bookingId", async (req, res) => {
   const body = objectBody(req);
-  const status = body.status;
-  if (typeof status !== "string" || !loadStatuses.includes(status as LoadStatus)) {
-    throw Object.assign(new Error("A valid load status is required."), {
-      status: 400,
+  const bookingId = String(req.params.bookingId);
+  const existing = await getDocument<TrackingUpdate>("trackingUpdates", bookingId);
+  if (!existing) {
+    throw Object.assign(new Error("Tracking record was not found."), {
+      status: 404,
     });
   }
 
+  const progressPercent = Math.min(
+    100,
+    Math.max(0, requiredNumber(body, "progressPercent", 0)),
+  );
+  const currentArea =
+    typeof body.currentArea === "string" && body.currentArea.trim()
+      ? body.currentArea.trim()
+      : existing.currentArea;
+  const eta =
+    typeof body.eta === "string" && body.eta.trim()
+      ? body.eta.trim()
+      : progressPercent >= 100
+        ? "Arrived at destination"
+        : existing.eta;
+
+  const updatedFields = {
+    progressPercent,
+    currentArea,
+    eta,
+    currentLocation: interpolateCoordinate(
+      existing.routeCoordinates,
+      progressPercent,
+    ),
+    lastUpdatedAt: new Date().toISOString(),
+  };
+
+  const db = await connectToDatabase();
+  await db
+    .collection<StoredDocument>("trackingUpdates")
+    .updateOne({ _id: bookingId }, { $set: updatedFields });
+
+  const booking = await getDocument<Booking>("bookings", bookingId);
+  const load = !booking ? await getDocument<LoadRequest>("loadRequests", bookingId) : null;
+  const recipientId = booking?.farmerId ?? load?.farmerId;
+  if (recipientId) {
+    await createNotifications([recipientId], {
+      title: `Tracking update (${progressPercent}%)`,
+      message: `${currentArea} · ${eta}`,
+      category: "tracking",
+      linkPath: `/tracking/${bookingId}`,
+    });
+  }
+
+  res.json(await getDocument<TrackingUpdate>("trackingUpdates", bookingId));
+});
+
+app.patch("/api/load-requests/:id", async (req, res) => {
+  const body = objectBody(req);
   const loadId = String(req.params.id);
   const existing = await getDocument<LoadRequest>("loadRequests", loadId);
   if (!existing) {
     throw Object.assign(new Error("Load request was not found."), { status: 404 });
   }
+  if (existing.status === "delivered") {
+    throw Object.assign(new Error("Delivered loads cannot be modified."), {
+      status: 409,
+    });
+  }
+
+  const updates: Record<string, unknown> = {};
+  if ("status" in body) {
+    const status = body.status;
+    if (typeof status !== "string" || !loadStatuses.includes(status as LoadStatus)) {
+      throw Object.assign(new Error("A valid load status is required."), {
+        status: 400,
+      });
+    }
+    updates.status = status as LoadStatus;
+  }
+  const hasFieldEdits =
+    "pickup" in body ||
+    "destination" in body ||
+    "cargoCategory" in body ||
+    "cargoLabel" in body ||
+    "weightKg" in body ||
+    "requestedDate" in body ||
+    "budget" in body;
+  if (hasFieldEdits && existing.status !== "open") {
+    throw Object.assign(new Error("Only open loads can be edited."), {
+      status: 409,
+    });
+  }
+  if ("pickup" in body) updates.pickup = requiredString(body, "pickup");
+  if ("destination" in body) updates.destination = requiredString(body, "destination");
+  if ("cargoCategory" in body) updates.cargoCategory = requiredCategory(body.cargoCategory);
+  if ("cargoLabel" in body) updates.cargoLabel = requiredString(body, "cargoLabel");
+  if ("weightKg" in body) updates.weightKg = requiredNumber(body, "weightKg", 1);
+  if ("requestedDate" in body) updates.requestedDate = requiredString(body, "requestedDate");
+  if ("budget" in body) updates.budget = requiredNumber(body, "budget", 0);
+
+  if (Object.keys(updates).length === 0) {
+    throw Object.assign(new Error("No valid load updates provided."), { status: 400 });
+  }
 
   const db = await connectToDatabase();
   await db
     .collection<StoredDocument>("loadRequests")
-    .updateOne({ _id: loadId }, { $set: { status: status as LoadStatus } });
+    .updateOne({ _id: loadId }, { $set: updates });
+
+  if ("status" in updates) {
+    const loadStatusTitles: Record<LoadStatus, string> = {
+      open: "Load request reopened",
+      matched: "Driver picked up your load",
+      in_transit: "Your produce is in transit",
+      delivered: "Produce delivered",
+      cancelled: "Load request cancelled",
+    };
+    const nextLoadStatus = updates.status as LoadStatus;
+    if (nextLoadStatus === "in_transit") {
+      const existingTracking = await db
+        .collection<StoredDocument>("trackingUpdates")
+        .findOne({ _id: loadId });
+      if (!existingTracking) {
+        const routeLabels = [existing.pickup, existing.destination];
+        const routeCoordinates = routeLabels.map(resolveCityCoordinate);
+        const progressPercent = 25;
+        const tracking: TrackingUpdate = {
+          bookingId: loadId,
+          routeCoordinates,
+          routeLabels,
+          currentLocation: interpolateCoordinate(routeCoordinates, progressPercent),
+          currentArea: `Near ${existing.pickup}`,
+          eta: "Approx. 3 hrs 30 mins",
+          progressPercent,
+          lastUpdatedAt: new Date().toISOString(),
+        };
+        await db
+          .collection<StoredDocument>("trackingUpdates")
+          .insertOne({ _id: loadId, ...tracking });
+      }
+    }
+    await createNotifications([existing.farmerId], {
+      title: loadStatusTitles[nextLoadStatus],
+      message: `${existing.cargoLabel} (${existing.weightKg} kg) · ${existing.pickup} → ${existing.destination}`,
+      category: "load",
+      linkPath: nextLoadStatus === "in_transit" ? `/tracking/${loadId}` : "/loads",
+    });
+  }
 
   res.json(await getDocument<LoadRequest>("loadRequests", loadId));
+});
+
+app.delete("/api/load-requests/:id", async (req, res) => {
+  const loadId = String(req.params.id);
+  const existing = await getDocument<LoadRequest>("loadRequests", loadId);
+  if (!existing) {
+    throw Object.assign(new Error("Load request was not found."), { status: 404 });
+  }
+  if (existing.status === "delivered") {
+    throw Object.assign(new Error("Delivered loads cannot be deleted."), {
+      status: 409,
+    });
+  }
+
+  const db = await connectToDatabase();
+  const activeBooking = await db.collection<StoredDocument>("bookings").findOne({
+    loadRequestId: loadId,
+    status: { $in: ["accepted", "in_transit"] },
+  });
+  if (activeBooking) {
+    throw Object.assign(
+      new Error("Cannot delete a load with an active or in-transit booking."),
+      { status: 409 },
+    );
+  }
+
+  await db.collection<StoredDocument>("loadRequests").deleteOne({ _id: loadId });
+  res.json({ deleted: true, id: loadId });
+});
+
+app.delete("/api/bookings/:id", async (req, res) => {
+  const bookingId = String(req.params.id);
+  const existing = await getDocument<Booking>("bookings", bookingId);
+  if (!existing) {
+    throw Object.assign(new Error("Booking was not found."), { status: 404 });
+  }
+  if (existing.status === "completed") {
+    throw Object.assign(new Error("Completed bookings cannot be deleted."), {
+      status: 409,
+    });
+  }
+  if (existing.status === "accepted" || existing.status === "in_transit") {
+    throw Object.assign(
+      new Error("Cancel this booking before deleting it."),
+      { status: 409 },
+    );
+  }
+
+  const db = await connectToDatabase();
+  await db.collection<StoredDocument>("bookings").deleteOne({ _id: bookingId });
+  res.json({ deleted: true, id: bookingId });
+});
+
+app.patch("/api/journeys/:id", async (req, res) => {
+  const body = objectBody(req);
+  const journeyId = String(req.params.id);
+  const existing = await getDocument<Journey>("journeys", journeyId);
+  if (!existing) {
+    throw Object.assign(new Error("Journey was not found."), { status: 404 });
+  }
+  if (existing.status === "completed") {
+    throw Object.assign(new Error("Completed journeys cannot be modified."), {
+      status: 409,
+    });
+  }
+
+  const updates: Record<string, unknown> = {};
+  if ("status" in body) {
+    const status = body.status;
+    if (
+      typeof status !== "string" ||
+      !journeyStatuses.includes(status as JourneyStatus)
+    ) {
+      throw Object.assign(new Error("A valid journey status is required."), {
+        status: 400,
+      });
+    }
+    updates.status = status as JourneyStatus;
+  }
+
+  if ("vehicleId" in body) {
+    const vehicleId = requiredString(body, "vehicleId");
+    const vehicle = await getDocument<Vehicle>("vehicles", vehicleId);
+    if (!vehicle) {
+      throw Object.assign(new Error("Select a registered vehicle."), { status: 400 });
+    }
+    updates.vehicleId = vehicleId;
+  }
+
+  if ("route" in body) {
+    const routeValue = body.route;
+    if (
+      !Array.isArray(routeValue) ||
+      routeValue.length < 2 ||
+      routeValue.length > 20 ||
+      routeValue.some((item) => typeof item !== "string" || !item.trim())
+    ) {
+      throw Object.assign(new Error("A journey needs at least two route stops."), {
+        status: 400,
+      });
+    }
+    updates.route = routeValue.map((stop) => (stop as string).trim());
+  }
+
+  if ("departureAt" in body) {
+    updates.departureAt = new Date(requiredString(body, "departureAt")).toISOString();
+  }
+  if ("arrivalAt" in body) {
+    updates.arrivalAt = new Date(requiredString(body, "arrivalAt")).toISOString();
+  }
+  if ("capacityKg" in body) {
+    const capacityKg = requiredNumber(body, "capacityKg", 1);
+    const bookedKg = Math.max(0, existing.capacityKg - existing.remainingCapacityKg);
+    updates.capacityKg = capacityKg;
+    updates.remainingCapacityKg = Math.max(0, capacityKg - bookedKg);
+  }
+  if ("cargoCategories" in body && Array.isArray(body.cargoCategories)) {
+    updates.cargoCategories = [requiredCategory(body.cargoCategories[0])];
+  }
+  if ("priceEstimate" in body) {
+    updates.priceEstimate = requiredNumber(body, "priceEstimate", 0);
+  }
+
+  if (Object.keys(updates).length === 0) {
+    throw Object.assign(new Error("No valid journey updates provided."), {
+      status: 400,
+    });
+  }
+
+  const db = await connectToDatabase();
+  await db
+    .collection<StoredDocument>("journeys")
+    .updateOne({ _id: journeyId }, { $set: updates });
+
+  if (updates.status === "cancelled") {
+    const affectedBookings = await db
+      .collection<StoredDocument>("bookings")
+      .find({
+        journeyId,
+        status: { $in: ["requested", "accepted"] },
+      })
+      .toArray();
+    const linkedLoadIds = affectedBookings
+      .map((b) => b.loadRequestId as string | null)
+      .filter((id): id is string => Boolean(id));
+
+    await db.collection<StoredDocument>("bookings").updateMany(
+      { journeyId, status: { $in: ["requested", "accepted"] } },
+      { $set: { status: "cancelled" } },
+    );
+
+    if (linkedLoadIds.length > 0) {
+      await db.collection<StoredDocument>("loadRequests").updateMany(
+        { id: { $in: linkedLoadIds }, status: "matched" },
+        { $set: { status: "open" } },
+      );
+    }
+  }
+
+  if ("status" in updates) {
+    const journeyBookings = await db
+      .collection<StoredDocument>("bookings")
+      .find({ journeyId })
+      .toArray();
+    const farmerIds = journeyBookings.map((b) => b.farmerId as string);
+    const nextJourneyStatus = updates.status as JourneyStatus;
+    await createNotifications([existing.driverId, ...farmerIds], {
+      title: `Journey ${nextJourneyStatus.replace("_", " ")}`,
+      message: `${existing.route[0]} → ${existing.route[existing.route.length - 1]}`,
+      category: "journey",
+      linkPath: "/bookings",
+    });
+  }
+
+  res.json(await getDocument<Journey>("journeys", journeyId));
+});
+
+app.delete("/api/journeys/:id", async (req, res) => {
+  const journeyId = String(req.params.id);
+  const existing = await getDocument<Journey>("journeys", journeyId);
+  if (!existing) {
+    throw Object.assign(new Error("Journey was not found."), { status: 404 });
+  }
+  if (existing.status === "completed" || existing.status === "in_transit") {
+    throw Object.assign(
+      new Error("Completed or in-transit journeys cannot be deleted."),
+      { status: 409 },
+    );
+  }
+
+  const db = await connectToDatabase();
+  await db.collection<StoredDocument>("journeys").deleteOne({ _id: journeyId });
+  res.json({ deleted: true, id: journeyId });
+});
+
+app.patch("/api/vehicles/:id", async (req, res) => {
+  const body = objectBody(req);
+  const updates: Record<string, unknown> = {};
+
+  if ("status" in body) {
+    const status = body.status;
+    if (
+      typeof status !== "string" ||
+      !vehicleStatuses.includes(status as Vehicle["status"])
+    ) {
+      throw Object.assign(new Error("A valid vehicle status is required."), {
+        status: 400,
+      });
+    }
+    updates.status = status as Vehicle["status"];
+  }
+
+  if ("registration" in body) {
+    updates.registration = requiredString(body, "registration", 30);
+  }
+  if ("vehicleType" in body) {
+    updates.vehicleType = requiredString(body, "vehicleType");
+  }
+  if ("payloadKg" in body) {
+    updates.payloadKg = requiredNumber(body, "payloadKg", 1);
+  }
+  if ("cargoCategories" in body) {
+    const cargoValue = body.cargoCategories;
+    if (
+      !Array.isArray(cargoValue) ||
+      cargoValue.length === 0 ||
+      cargoValue.some((category) => !categories.includes(category as CargoCategory))
+    ) {
+      throw Object.assign(new Error("Select at least one valid cargo category."), {
+        status: 400,
+      });
+    }
+    updates.cargoCategories = cargoValue as CargoCategory[];
+  }
+  if ("features" in body) {
+    const featuresValue = body.features;
+    if (
+      !Array.isArray(featuresValue) ||
+      featuresValue.length > 20 ||
+      featuresValue.some((feature) => typeof feature !== "string")
+    ) {
+      throw Object.assign(new Error("Vehicle features must be a list of text values."), {
+        status: 400,
+      });
+    }
+    updates.features = (featuresValue as string[])
+      .map((feature) => feature.trim())
+      .filter(Boolean);
+  }
+
+  const photoUrl = optionalPhotoUrl(body);
+  if (photoUrl !== undefined) {
+    updates.photoUrl = photoUrl;
+  }
+
+  if (Object.keys(updates).length === 0) {
+    throw Object.assign(new Error("No valid vehicle updates provided."), {
+      status: 400,
+    });
+  }
+
+  const vehicleId = String(req.params.id);
+  const existing = await getDocument<Vehicle>("vehicles", vehicleId);
+  if (!existing) {
+    throw Object.assign(new Error("Vehicle was not found."), { status: 404 });
+  }
+
+  const db = await connectToDatabase();
+  await db
+    .collection<StoredDocument>("vehicles")
+    .updateOne({ _id: vehicleId }, { $set: updates });
+
+  if ("status" in updates) {
+    await createNotifications([existing.ownerId], {
+      title: "Vehicle status updated",
+      message: `${existing.vehicleType} (${existing.registration}) is now ${String(updates.status)}`,
+      category: "vehicle",
+      linkPath: "/vehicles",
+    });
+  }
+
+  res.json(await getDocument<Vehicle>("vehicles", vehicleId));
+});
+
+app.delete("/api/vehicles/:id", async (req, res) => {
+  const vehicleId = String(req.params.id);
+  const existing = await getDocument<Vehicle>("vehicles", vehicleId);
+  if (!existing) {
+    throw Object.assign(new Error("Vehicle was not found."), { status: 404 });
+  }
+
+  const db = await connectToDatabase();
+  const activeJourney = await db.collection<StoredDocument>("journeys").findOne({
+    vehicleId,
+    status: { $in: ["open", "full", "in_transit"] },
+  });
+  if (activeJourney) {
+    throw Object.assign(
+      new Error("Cannot delete a vehicle assigned to an active journey."),
+      { status: 409 },
+    );
+  }
+
+  await db.collection<StoredDocument>("vehicles").deleteOne({ _id: vehicleId });
+  res.json({ deleted: true, id: vehicleId });
+});
+
+app.patch("/api/users/:id", async (req, res) => {
+  const body = objectBody(req);
+  const userId = String(req.params.id);
+  const existing = await getDocument<User>("users", userId);
+  if (!existing) {
+    throw Object.assign(new Error("User profile was not found."), {
+      status: 404,
+    });
+  }
+
+  const photoUrl = optionalPhotoUrl(body);
+  const profile: Record<string, unknown> = {
+    name: requiredString(body, "name", 100),
+    phone: requiredString(body, "phone", 40),
+    homeRegion: requiredString(body, "homeRegion", 100),
+  };
+  if (photoUrl !== undefined) {
+    profile.photoUrl = photoUrl;
+  }
+
+  const db = await connectToDatabase();
+  await db
+    .collection<StoredDocument>("users")
+    .updateOne({ _id: userId }, { $set: profile });
+
+  res.json(await getDocument<User>("users", userId));
 });
 
 const errorHandler: ErrorRequestHandler = (error, _req, res, _next) => {

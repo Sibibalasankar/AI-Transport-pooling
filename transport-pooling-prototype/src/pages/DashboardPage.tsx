@@ -1,6 +1,7 @@
 import { Link } from "react-router-dom";
 import StatusPill from "../components/StatusPill";
 import { usePrototypeData } from "../data/PrototypeDataContext";
+import { useLanguage } from "../i18n/LanguageContext";
 import type {
   BookingStatus,
   BookingStatusStat,
@@ -22,6 +23,7 @@ const bookingStatusColors: Record<BookingStatus, string> = {
 };
 
 function CargoVolumeChart({ data }: { data: CargoVolumeStat[] }) {
+  const { t } = useLanguage();
   const maxWeight = Math.max(1, ...data.map((item) => item.weightKg));
   const totalWeight = data.reduce((sum, item) => sum + item.weightKg, 0);
 
@@ -29,8 +31,8 @@ function CargoVolumeChart({ data }: { data: CargoVolumeStat[] }) {
     <section className="panel overview-chart" aria-labelledby="cargo-chart-title">
       <div className="panel-heading">
         <div>
-          <p className="eyebrow">Load requests</p>
-          <h2 id="cargo-chart-title">Cargo volume by type</h2>
+          <p className="eyebrow">{t("nav.myProducts")}</p>
+          <h2 id="cargo-chart-title">{t("dash.cargoVolumeTitle")}</h2>
         </div>
         <span className="chart-total">
           {totalWeight.toLocaleString("en-IN")} kg total
@@ -39,7 +41,7 @@ function CargoVolumeChart({ data }: { data: CargoVolumeStat[] }) {
       <div className="bar-chart">
         {data.map((item) => (
           <div className="bar-chart-row" key={item.category}>
-            <span className="chart-label">{cargoLabel(item.category)}</span>
+            <span className="chart-label">{t(`cargo.${item.category}`)}</span>
             <div
               className="bar-track"
               role="meter"
@@ -73,6 +75,7 @@ function BookingStatusChart({
   counts: BookingStatusStat[];
   total: number;
 }) {
+  const { t } = useLanguage();
   const radius = 43;
   const circumference = 2 * Math.PI * radius;
   let offset = 0;
@@ -81,8 +84,8 @@ function BookingStatusChart({
     <section className="panel overview-chart" aria-labelledby="booking-chart-title">
       <div className="panel-heading">
         <div>
-          <p className="eyebrow">Trip activity</p>
-          <h2 id="booking-chart-title">Booking status</h2>
+          <p className="eyebrow">{t("nav.bookings")}</p>
+          <h2 id="booking-chart-title">{t("dash.bookingStatusTitle")}</h2>
         </div>
         <span className="chart-total">
           {total} {total === 1 ? "booking" : "bookings"}
@@ -162,6 +165,7 @@ export default function DashboardPage() {
     vehicles,
     dashboard,
   } = usePrototypeData();
+  const { t } = useLanguage();
   const openLoads =
     dashboard?.openLoadsCount ??
     loadRequests.filter((load) => load.status === "open").length;
@@ -218,38 +222,41 @@ export default function DashboardPage() {
       <div className="page">
         <div className="page-header dashboard-greeting">
           <div>
-            <p className="eyebrow">Driver workspace</p>
+            <p className="eyebrow">{t("topbar.driverWorkspace")}</p>
             <h1>
-              Good morning, {(activeDriver?.name ?? "Driver").split(" ")[0]}.
+              {t("dash.goodMorning", {
+                name: (activeDriver?.name ?? "Driver").split(" ")[0],
+              })}
             </h1>
             <p className="intro-copy">
-              Products ready for pickup and your active routes around{" "}
-              {activeDriver?.homeRegion ?? currentFarmer.homeRegion}.
+              {t("dash.driverIntro", {
+                region: activeDriver?.homeRegion ?? currentFarmer.homeRegion,
+              })}
             </p>
           </div>
           <Link className="button" to="/provider/journeys">
-            Publish a route
+            {t("dash.publishRoute")}
           </Link>
         </div>
 
         <section className="metric-grid" aria-label="Driver overview">
           <article className="metric-card">
-            <span className="metric-label">Products to pick</span>
+            <span className="metric-label">{t("dash.productsToPick")}</span>
             <strong>{openLoads}</strong>
-            <span className="metric-footnote">Open farmer load requests</span>
+            <span className="metric-footnote">{t("dash.openFarmerLoads")}</span>
           </article>
           <article className="metric-card">
-            <span className="metric-label">My active routes</span>
+            <span className="metric-label">{t("dash.myActiveRoutes")}</span>
             <strong>{driverOpenJourneys.length}</strong>
-            <span className="metric-footnote">Open or in-transit journeys</span>
+            <span className="metric-footnote">{t("dash.openOrTransit")}</span>
           </article>
           <article className="metric-card">
-            <span className="metric-label">Space available</span>
+            <span className="metric-label">{t("dash.spaceAvailable")}</span>
             <strong>{driverSpaceAvailable.toLocaleString("en-IN")} kg</strong>
-            <span className="metric-footnote">Remaining on your routes</span>
+            <span className="metric-footnote">{t("dash.remainingOnRoutes")}</span>
           </article>
           <article className="metric-card metric-card--highlight">
-            <span className="metric-label">My vehicles</span>
+            <span className="metric-label">{t("dash.myVehicles")}</span>
             <strong>{driverVehicles.length}</strong>
             <span className="metric-footnote">
               {activeDriver?.homeRegion ?? "Registered fleet"}
@@ -341,35 +348,39 @@ export default function DashboardPage() {
     <div className="page">
       <div className="page-header dashboard-greeting">
         <div>
-          <p className="eyebrow">Farmer workspace</p>
-          <h1>Good morning, {currentFarmer.name.split(" ")[0]}.</h1>
+          <p className="eyebrow">{t("topbar.farmerWorkspace")}</p>
+          <h1>
+            {t("dash.goodMorning", {
+              name: currentFarmer.name.split(" ")[0],
+            })}
+          </h1>
           <p className="intro-copy">
-            Here&apos;s what&apos;s moving around {currentFarmer.homeRegion}.
+            {t("dash.farmerIntro", { region: currentFarmer.homeRegion })}
           </p>
         </div>
         <Link className="button" to="/find-transport">
-          Find transport
+          {t("dash.findTransport")}
         </Link>
       </div>
 
       <section className="metric-grid" aria-label="Transport overview">
         <article className="metric-card">
-          <span className="metric-label">Open load requests</span>
+          <span className="metric-label">{t("dash.openLoads")}</span>
           <strong>{openLoads}</strong>
-          <span className="metric-footnote">Waiting for a transport match</span>
+          <span className="metric-footnote">{t("dash.openLoadsSub")}</span>
         </article>
         <article className="metric-card">
-          <span className="metric-label">Active trips</span>
+          <span className="metric-label">{t("dash.activeTrips")}</span>
           <strong>{activeTrips}</strong>
-          <span className="metric-footnote">Accepted or in transit</span>
+          <span className="metric-footnote">{t("dash.activeTripsSub")}</span>
         </article>
         <article className="metric-card">
-          <span className="metric-label">Space on nearby routes</span>
+          <span className="metric-label">{t("dash.spaceNearby")}</span>
           <strong>{availableCapacity.toLocaleString("en-IN")} kg</strong>
-          <span className="metric-footnote">Across open journeys</span>
+          <span className="metric-footnote">{t("dash.spaceNearbySub")}</span>
         </article>
         <article className="metric-card metric-card--highlight">
-          <span className="metric-label">Your farm</span>
+          <span className="metric-label">{t("dash.yourFarm")}</span>
           <strong>{currentFarmer.farmName}</strong>
           <span className="metric-footnote">{currentFarmer.homeRegion}</span>
         </article>

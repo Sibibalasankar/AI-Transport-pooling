@@ -9,7 +9,12 @@ export type LoadStatus =
   | "delivered"
   | "cancelled";
 
-export type JourneyStatus = "open" | "full" | "in_transit" | "completed";
+export type JourneyStatus =
+  | "open"
+  | "full"
+  | "in_transit"
+  | "completed"
+  | "cancelled";
 
 export type BookingStatus =
   | "requested"
@@ -25,6 +30,7 @@ export interface User {
   phone: string;
   homeRegion: string;
   verified: boolean;
+  photoUrl?: string;
 }
 
 export interface Farmer extends User {
@@ -98,6 +104,7 @@ export interface Vehicle {
   features: string[];
   verified: boolean;
   status: "active" | "maintenance" | "inactive";
+  photoUrl?: string;
 }
 
 export interface CargoVolumeStat {
@@ -117,4 +124,31 @@ export interface DashboardAnalytics {
   totalBookingsCount: number;
   cargoVolumes: CargoVolumeStat[];
   bookingStatusCounts: BookingStatusStat[];
+}
+
+export type NotificationCategory =
+  | "load"
+  | "booking"
+  | "journey"
+  | "vehicle"
+  | "tracking"
+  | "message";
+
+export interface AppNotification {
+  id: string;
+  recipientId: string;
+  title: string;
+  message: string;
+  category: NotificationCategory;
+  linkPath: string;
+  read: boolean;
+  createdAt: string;
+}
+
+export interface DirectMessage {
+  id: string;
+  senderId: string;
+  recipientId: string;
+  text: string;
+  createdAt: string;
 }

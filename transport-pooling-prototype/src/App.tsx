@@ -6,13 +6,20 @@ import {
   Route,
   Routes,
 } from "react-router-dom";
+import { useAuth } from "./auth/AuthContext";
 import { usePrototypeData } from "./data/PrototypeDataContext";
 import PageLoading from "./components/PageLoading";
 import AssistantChat from "./components/AssistantChat";
+import NotificationBell from "./components/NotificationBell";
+import ProfileMenu from "./components/ProfileMenu";
+import { useLanguage } from "./i18n/LanguageContext";
 
 const BookingsPage = lazy(() => import("./pages/BookingsPage"));
+const ContactsPage = lazy(() => import("./pages/ContactsPage"));
 const DashboardPage = lazy(() => import("./pages/DashboardPage"));
 const FindTransportPage = lazy(() => import("./pages/FindTransportPage"));
+const LandingPage = lazy(() => import("./pages/LandingPage"));
+const LoginPage = lazy(() => import("./pages/LoginPage"));
 const LoadsPage = lazy(() => import("./pages/LoadsPage"));
 const ProfilePage = lazy(() => import("./pages/ProfilePage"));
 const ProviderJourneysPage = lazy(
@@ -22,22 +29,24 @@ const TrackingPage = lazy(() => import("./pages/TrackingPage"));
 const VehiclesPage = lazy(() => import("./pages/VehiclesPage"));
 
 const farmerNavigation = [
-  { to: "/", label: "Overview", icon: "⌂", end: true },
-  { to: "/find-transport", label: "Available transport", icon: "⌕" },
-  { to: "/loads", label: "My products", icon: "▤" },
-  { to: "/bookings", label: "Bookings & trips", icon: "↗" },
-  { to: "/tracking", label: "Goods tracking", icon: "⌖" },
-  { to: "/vehicles", label: "Available vehicles", icon: "▰" },
-  { to: "/profile", label: "Profile", icon: "◉" },
+  { to: "/", key: "nav.overview", icon: "⌂", end: true },
+  { to: "/find-transport", key: "nav.findTransport", icon: "⌕" },
+  { to: "/loads", key: "nav.myProducts", icon: "▤" },
+  { to: "/bookings", key: "nav.bookings", icon: "↗" },
+  { to: "/tracking", key: "nav.tracking", icon: "⌖" },
+  { to: "/vehicles", key: "nav.availableVehicles", icon: "▰" },
+  { to: "/contacts", key: "nav.contacts", icon: "✉" },
+  { to: "/profile", key: "nav.profile", icon: "◉" },
 ];
 
 const driverNavigation = [
-  { to: "/", label: "Overview", icon: "⌂", end: true },
-  { to: "/loads", label: "Products to pick", icon: "▤" },
-  { to: "/provider/journeys", label: "My routes & space", icon: "⇄" },
-  { to: "/bookings", label: "Pickup requests", icon: "↗" },
-  { to: "/vehicles", label: "My vehicles", icon: "▰" },
-  { to: "/profile", label: "Profile", icon: "◉" },
+  { to: "/", key: "nav.overview", icon: "⌂", end: true },
+  { to: "/loads", key: "nav.productsToPick", icon: "▤" },
+  { to: "/provider/journeys", key: "nav.myRoutes", icon: "⇄" },
+  { to: "/bookings", key: "nav.pickupRequests", icon: "↗" },
+  { to: "/vehicles", key: "nav.myVehicles", icon: "▰" },
+  { to: "/contacts", key: "nav.contacts", icon: "✉" },
+  { to: "/profile", key: "nav.profile", icon: "◉" },
 ];
 
 function BrandMark() {
@@ -62,20 +71,9 @@ function BrandMark() {
   );
 }
 
-function getInitials(name: string): string {
-  const parts = name.trim().split(/\s+/).filter(Boolean);
-  if (parts.length === 0) return "F";
-  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
-  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
-}
-
 function AppLayout() {
-  const { currentFarmer, activeDriver, activeRole, setActiveRole } =
-    usePrototypeData();
-  const activeName =
-    activeRole === "farmer"
-      ? currentFarmer.name
-      : (activeDriver?.name ?? "Driver");
+  const { activeRole } = usePrototypeData();
+  const { t } = useLanguage();
   const navigation =
     activeRole === "farmer" ? farmerNavigation : driverNavigation;
 
@@ -84,35 +82,17 @@ function AppLayout() {
       <header className="topbar">
         <NavLink className="brand" to="/" aria-label="Fieldfare home">
           <BrandMark />
-          Fieldfare
+          {t("brand.name")}
         </NavLink>
         <div className="topbar-account">
-          <div className="role-switcher" role="group" aria-label="Workspace role">
-            <button
-              type="button"
-              className={`role-switch-btn${activeRole === "farmer" ? " role-switch-btn--active" : ""}`}
-              onClick={() => setActiveRole("farmer")}
-            >
-              Farmer
-            </button>
-            <button
-              type="button"
-              className={`role-switch-btn${activeRole === "driver" ? " role-switch-btn--active" : ""}`}
-              onClick={() => setActiveRole("driver")}
-            >
-              Driver
-            </button>
-          </div>
-          <span className="account-avatar" aria-hidden="true">
-            {getInitials(activeName)}
-          </span>
-          <span className="account-name">{activeName}</span>
+          <NotificationBell />
+          <ProfileMenu />
         </div>
       </header>
 
       <div className="workspace">
         <aside className="sidebar">
-          <p className="sidebar-label">WORKSPACE</p>
+          <p className="sidebar-label">{t("sidebar.workspace")}</p>
           <nav className="side-nav" aria-label="Workspace navigation">
             {navigation.map((item) => (
               <NavLink
@@ -126,7 +106,7 @@ function AppLayout() {
                 <span className="side-icon" aria-hidden="true">
                   {item.icon}
                 </span>
-                {item.label}
+                {t(item.key)}
               </NavLink>
             ))}
           </nav>
@@ -134,10 +114,10 @@ function AppLayout() {
             <span className="help-mark" aria-hidden="true">
               ?
             </span>
-            <strong>Need a hand?</strong>
-            <span>Our transport support team is here to help.</span>
+            <strong>{t("sidebar.needHand")}</strong>
+            <span>{t("sidebar.supportCopy")}</span>
           </div>
-          <p className="sidebar-version">Fieldfare prototype · v0.1</p>
+          <p className="sidebar-version">Fieldfare · v0.1</p>
         </aside>
 
         <main className="app-content">
@@ -157,6 +137,7 @@ function AppLayout() {
                 element={<ProviderJourneysPage />}
               />
               <Route path="/vehicles" element={<VehiclesPage />} />
+              <Route path="/contacts" element={<ContactsPage />} />
               <Route path="/profile" element={<ProfilePage />} />
               <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>
@@ -164,7 +145,7 @@ function AppLayout() {
         </main>
       </div>
       <footer className="app-footer">
-        Fieldfare · Connected to MongoDB
+        {t("footer.connected")}
       </footer>
       <AssistantChat />
     </>
@@ -172,11 +153,27 @@ function AppLayout() {
 }
 
 function AppRouter() {
+  const { isAuthenticated } = useAuth();
+
   return (
     <Suspense fallback={<PageLoading label="Preparing Fieldfare" />}>
       <Routes>
-        <Route path="/login" element={<Navigate to="/" replace />} />
-        <Route path="/*" element={<AppLayout />} />
+        <Route
+          path="/"
+          element={isAuthenticated ? <AppLayout /> : <LandingPage />}
+        />
+        <Route
+          path="/login"
+          element={
+            isAuthenticated ? <Navigate to="/" replace /> : <LoginPage />
+          }
+        />
+        <Route
+          path="/*"
+          element={
+            isAuthenticated ? <AppLayout /> : <Navigate to="/" replace />
+          }
+        />
       </Routes>
     </Suspense>
   );

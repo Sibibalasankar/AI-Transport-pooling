@@ -11,8 +11,10 @@ import {
   Tooltip,
   useMap,
 } from "react-leaflet";
-import { Link, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import StatusPill from "../components/StatusPill";
+import { useToast } from "../components/ToastContext";
+import { useLanguage } from "../i18n/LanguageContext";
 import "leaflet/dist/leaflet.css";
 import { usePrototypeData } from "../data/PrototypeDataContext";
 import type { Coordinate, TrackingUpdate } from "../models";
@@ -146,38 +148,123 @@ function TrackingMap({ update }: { update: TrackingUpdate }) {
   );
 }
 
+function fallbackCoordinate(label: string, index: number): Coordinate {
+  const normalized = label.trim().toLowerCase();
+  const known: Record<string, Coordinate> = {
+    thanjavur: { latitude: 10.787, longitude: 79.1378 },
+    kumbakonam: { latitude: 10.9617, longitude: 79.3881 },
+    viluppuram: { latitude: 11.9401, longitude: 79.4861 },
+    chennai: { latitude: 13.0827, longitude: 80.2707 },
+    madurai: { latitude: 9.9252, longitude: 78.1198 },
+    trichy: { latitude: 10.7905, longitude: 78.7047 },
+    tiruchirappalli: { latitude: 10.7905, longitude: 78.7047 },
+    coimbatore: { latitude: 11.0168, longitude: 76.9558 },
+    thudiyalur: { latitude: 11.0802, longitude: 76.9415 },
+    salem: { latitude: 11.6643, longitude: 78.146 },
+  };
+  for (const [key, coords] of Object.entries(known)) {
+    if (normalized.includes(key)) return coords;
+  }
+  return {
+    latitude: 10.8 + index * 0.45,
+    longitude: 78.8 + index * 0.35,
+  };
+}
+
 export default function TrackingPage() {
   const { bookingId } = useParams();
-  const { bookings, journeys, loadRequests, users, vehicles, trackingUpdates } =
-    usePrototypeData();
-  const booking = bookingId
-    ? bookings.find((item) => item.id === bookingId)
-    : bookings.find((item) => item.status === "in_transit");
-  const update = trackingUpdates.find(
-    (item) => item.bookingId === booking?.id,
+  const navigate = useNavigate();
+  const {
+    activeRole,
+    bookings,
+    journeys,
+    loadRequests,
+    users,
+    vehicles,
+    trackingUpdates,
+    updateTracking,
+    updateBookingStatus,
+    updateLoadStatus,
+  } = usePrototypeData();
+  const { showToast } = useToast();
+  const { t } = useLanguage();
+
+  const inTransitBookings = bookings.filter(
+    (item) => item.status === "in_transit",
   );
-  const journey = journeys.find((item) => item.id === booking?.journeyId);
-  const load = loadRequests.find(
-    (item) => item.id === booking?.loadRequestId,
+  const linkedBookingLoadIds = new Set(
+    inTransitBookings
+      .map((item) => item.loadRequestId)
+      .filter((id): id is string => Boolean(id)),
   );
+  const inTransitLoads = loadRequests.filter(
+    (load) =>
+      load.status === "in_transit" && !linkedBookingLoadIds.has(load.id),
+  );
+
+  const trackableItems = [
+    ...inTransitBookings.map((item) => {
+      const j = journeys.find((jr) => jr.id === item.journeyId);
+      const l = loadRequests.find((ld) => ld.id === item.loadRequestId);
+      return {
+        id: item.id,
+        kind: "booking" as const,
+        label: `${l?.cargoLabel ?? "Produce"} · ${j ? `${j.route[0]} → ${j.route[j.route.length - 1]}` : item.id}`,
+      };
+    }),
+    ...inTransitLoads.map((load) => ({
+      id: load.id,
+      kind: "load" as const,
+      label: `${load.cargoLabel} · ${load.pickup} → ${load.destination}`,
+    })),
+  ];
+
+  const selectedId = bookingId ?? trackableItems[0]?.id;
+  const booking = bookings.find((item) => item.id === selectedId);
+  const load = booking
+    ? loadRequests.find((item) => item.id === booking.loadRequestId)
+    : loadRequests.find((item) => item.id === selectedId);
+  const journey = booking
+    ? journeys.find((item) => item.id === booking.journeyId)
+    : undefined;
+  const storedUpdate = trackingUpdates.find(
+    (item) => item.bookingId === selectedId,
+  );
+  const fallbackLabels = journey?.route ?? (load ? [load.pickup, load.destination] : []);
+  const fallbackCoords = fallbackLabels.map(fallbackCoordinate);
+  const update: TrackingUpdate | undefined =
+    storedUpdate ??
+    (fallbackLabels.length >= 2 && (booking || load)
+      ? {
+          bookingId: selectedId!,
+          routeLabels: fallbackLabels,
+          routeCoordinates: fallbackCoords,
+          currentLocation: fallbackCoords[0],
+          currentArea: `Near ${fallbackLabels[0]}`,
+          eta: "In transit",
+          progressPercent: 25,
+          lastUpdatedAt: new Date().toISOString(),
+        }
+      : undefined);
+
   const driver = users.find((item) => item.id === journey?.driverId);
   const vehicle = vehicles.find((item) => item.id === journey?.vehicleId);
+  const activeStatus = booking?.status ?? load?.status;
 
-  if (!booking || !update || !journey) {
+  if (!update || (!booking && !load)) {
     return (
       <div className="page">
         <div className="page-header">
           <div>
             <p className="eyebrow">Trip tracking</p>
-            <h1>No trip to track</h1>
+            <h1>{t("tracking.noneTitle")}</h1>
             <p className="intro-copy">
-              Tracking is available for a booking marked in transit with a
-              stored route update.
+              {t("tracking.noneCopy")}
             </p>
           </div>
         </div>
         <Link className="button button--quiet" to="/bookings">
-          Back to bookings
+          {t("tracking.back")}
         </Link>
       </div>
     );
@@ -187,14 +274,31 @@ export default function TrackingPage() {
     <div className="page">
       <div className="page-header tracking-page-header">
         <div>
-          <p className="eyebrow">Trip tracking</p>
-          <h1>Follow your delivery</h1>
+          <p className="eyebrow">{t("nav.tracking")}</p>
+          <h1>{t("tracking.title")}</h1>
           <p className="intro-copy">
-            {load?.cargoLabel ?? "Produce"} · {booking.weightKg} kg ·{" "}
-            {journey.route[0]} to {journey.route[journey.route.length - 1]}
+            {load?.cargoLabel ?? "Produce"} ·{" "}
+            {booking?.weightKg ?? load?.weightKg ?? 0} kg ·{" "}
+            {update.routeLabels[0]} to{" "}
+            {update.routeLabels[update.routeLabels.length - 1]}
           </p>
         </div>
-        <StatusPill status={booking.status} />
+        <div className="role-action-row">
+          {trackableItems.length > 1 && (
+            <select
+              aria-label="Select in-transit trip"
+              value={update.bookingId}
+              onChange={(event) => navigate(`/tracking/${event.target.value}`)}
+            >
+              {trackableItems.map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.label}
+                </option>
+              ))}
+            </select>
+          )}
+          <StatusPill status={activeStatus ?? "in_transit"} />
+        </div>
       </div>
 
       <div className="tracking-layout">
@@ -217,7 +321,7 @@ export default function TrackingPage() {
 
         <aside className="tracking-details">
           <section className="tracking-status-card">
-            <p className="eyebrow">Estimated arrival</p>
+            <p className="eyebrow">{t("tracking.eta")}</p>
             <strong className="tracking-eta">{update.eta}</strong>
             <span>
               Current area: <b>{update.currentArea}</b>
@@ -235,10 +339,67 @@ export default function TrackingPage() {
             <span className="progress-caption">
               Approximately {update.progressPercent}% of route
             </span>
+            {activeRole === "driver" && update.progressPercent < 100 && storedUpdate && (
+              <div className="role-action-row">
+                <button
+                  className="button button--quiet"
+                  type="button"
+                  onClick={() =>
+                    void updateTracking(update.bookingId, {
+                      progressPercent: Math.min(100, update.progressPercent + 25),
+                    })
+                      .then(() =>
+                        showToast("Tracking progress updated.", "success"),
+                      )
+                      .catch((error) =>
+                        showToast(
+                          error instanceof Error
+                            ? error.message
+                            : "Could not update tracking.",
+                          "error",
+                        ),
+                      )
+                  }
+                >
+                  {t("tracking.advance")}
+                </button>
+              </div>
+            )}
+            {activeRole === "driver" &&
+              update.progressPercent >= 100 &&
+              activeStatus === "in_transit" && (
+                <div className="role-action-row">
+                  <button
+                    className="button"
+                    type="button"
+                    onClick={() => {
+                      const promise = booking
+                        ? updateBookingStatus(booking.id, "completed")
+                        : load
+                          ? updateLoadStatus(load.id, "delivered")
+                          : Promise.resolve();
+                      void promise
+                        .then(() =>
+                          showToast("Delivery marked completed.", "success"),
+                        )
+                        .catch((error) =>
+                          showToast(
+                            error instanceof Error
+                              ? error.message
+                              : "Could not complete delivery.",
+                            "error",
+                          ),
+                        );
+                    }}
+                  >
+                    {t("bookings.markCompleted")}
+                  </button>
+                </div>
+              )}
           </section>
 
           <section className="tracking-info-card">
-            <h2>Journey details</h2>
+            <h2>{t("tracking.journeyDetails")}</h2>
             <div className="tracking-stop-list">
               {update.routeLabels.map((label, index) => (
                 <div className="tracking-stop" key={`${label}-${index}`}>
@@ -248,12 +409,12 @@ export default function TrackingPage() {
                   />
                   <div>
                     <strong>{label}</strong>
-                    {index === 0 && (
+                    {index === 0 && journey && (
                       <span>
                         Departed {formatDateTime(journey.departureAt)}
                       </span>
                     )}
-                    {index === update.routeLabels.length - 1 && (
+                    {index === update.routeLabels.length - 1 && journey && (
                       <span>
                         Expected {formatDateTime(journey.arrivalAt)}
                       </span>
@@ -265,22 +426,55 @@ export default function TrackingPage() {
           </section>
 
           <section className="tracking-info-card">
-            <h2>Transport provider</h2>
+            <h2>{t("tracking.provider")}</h2>
+            {vehicle?.photoUrl && (
+              <img
+                className="vehicle-photo"
+                src={vehicle.photoUrl}
+                alt={vehicle.vehicleType}
+              />
+            )}
             <div className="tracking-driver">
               <span className="avatar" aria-hidden="true">
-                {driver?.name
-                  ?.split(" ")
-                  .map((part) => part[0])
-                  .join("") ?? "DR"}
+                {driver?.photoUrl ? (
+                  <img
+                    className="avatar-img"
+                    src={driver.photoUrl}
+                    alt={driver.name}
+                  />
+                ) : (
+                  driver?.name
+                    ?.split(" ")
+                    .map((part) => part[0])
+                    .join("") ?? "DR"
+                )}
               </span>
               <div>
                 <strong>{driver?.name ?? "Provider"}</strong>
                 <span>{vehicle?.vehicleType ?? "Vehicle details pending"}</span>
+                {driver?.phone && (
+                  <div className="role-action-row" style={{ marginTop: 6 }}>
+                    <a
+                      className="text-button"
+                      href={`tel:${driver.phone.replace(/[^\d+]/g, "")}`}
+                    >
+                      Call {driver.phone}
+                    </a>
+                    <Link
+                      className="text-button"
+                      to={`/contacts?user=${encodeURIComponent(driver.id)}`}
+                    >
+                      Message
+                    </Link>
+                  </div>
+                )}
               </div>
             </div>
             <div className="tracking-price">
-              <span>Estimated contribution</span>
-              <strong>{formatMoney(booking.priceEstimate)}</strong>
+              <span>{booking ? "Estimated contribution" : "Load budget"}</span>
+              <strong>
+                {formatMoney(booking?.priceEstimate ?? load?.budget ?? 0)}
+              </strong>
             </div>
           </section>
         </aside>
