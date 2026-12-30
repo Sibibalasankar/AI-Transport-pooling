@@ -1,0 +1,11 @@
+packages:
+  - apps/*
+  - packages/*
+allowBuilds:
+  '@scarf/scarf': false
+  esbuild: true
+minimumReleaseAge: 1440
+minimumReleaseAgeStrict: true
+overrides:
+  tsx: 4.23.16
+  '@expo/fingerprint>minimatch': 11.0.28

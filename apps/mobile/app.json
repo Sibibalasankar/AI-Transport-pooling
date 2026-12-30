@@ -1,0 +1,18 @@
+{
+  "expo": {
+    "name": "Farmer Transport Pooling",
+    "slug": "farmer-transport-pooling",
+    "scheme": "farmer-pooling",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "automatic",
+    "plugins": ["expo-router", "expo-secure-store"],
+    "experiments": {
+      "typedRoutes": true
+    },
+    "web": {
+      "bundler": "metro",
+      "output": "static"
+    }
+  }
+}
