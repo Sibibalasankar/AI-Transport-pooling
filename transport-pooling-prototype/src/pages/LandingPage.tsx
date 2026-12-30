@@ -98,6 +98,13 @@ export default function LandingPage() {
               <Link className="button landing-primary" to="/login">
                 {t("landing.getStarted")} <span aria-hidden="true">→</span>
               </Link>
+              <a
+                className="button button--quiet"
+                download="Fieldfare.apk"
+                href="/Fieldfare.apk"
+              >
+                {t("apk.downloadBtn")}
+              </a>
               <a className="landing-secondary" href="#how-it-works">
                 {t("landing.seeHow")}
               </a>
@@ -114,6 +121,36 @@ export default function LandingPage() {
               fetchPriority="high"
             />
           </figure>
+        </section>
+
+        <section className="apk-banner" aria-label="Android app download">
+          <div className="apk-banner-copy">
+            <span className="apk-badge">{t("apk.badge")}</span>
+            <strong>{t("apk.hookTitle")}</strong>
+            <span>{t("apk.hookCopy")}</span>
+          </div>
+          <a
+            className="apk-download-btn"
+            download="Fieldfare.apk"
+            href="/Fieldfare.apk"
+          >
+            <svg
+              aria-hidden="true"
+              fill="none"
+              height="15"
+              stroke="currentColor"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              strokeWidth="2.1"
+              viewBox="0 0 24 24"
+              width="15"
+            >
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+              <polyline points="7 10 12 15 17 10" />
+              <line x1="12" x2="12" y1="15" y2="3" />
+            </svg>
+            {t("apk.downloadBtn")}
+          </a>
         </section>
 
         <section

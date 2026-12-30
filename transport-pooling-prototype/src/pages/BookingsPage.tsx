@@ -1,6 +1,6 @@
 import { Link } from "react-router-dom";
 import StatusPill from "../components/StatusPill";
-import { TrashIcon } from "../components/ActionIcons";
+import { MessageIcon, PhoneIcon, TrashIcon } from "../components/ActionIcons";
 import { useToast } from "../components/ToastContext";
 import { usePrototypeData } from "../data/PrototypeDataContext";
 import { useLanguage } from "../i18n/LanguageContext";
@@ -114,28 +114,40 @@ export default function BookingsPage() {
                     {driver?.phone && (
                       <>
                         <a
-                          className="text-button"
+                          aria-label={`${t("action.call")} ${driver.name}`}
+                          className="icon-button"
                           href={`tel:${driver.phone.replace(/[^\d+]/g, "")}`}
+                          title={`${t("action.call")} ${driver.phone}`}
                         >
-                          {t("action.call")}
+                          <PhoneIcon />
                         </a>
                         <Link
-                          className="text-button"
+                          aria-label={`${t("action.message")} ${driver.name}`}
+                          className="icon-button"
+                          title={t("action.message")}
                           to={`/contacts?user=${encodeURIComponent(driver.id)}`}
                         >
-                          {t("action.message")}
+                          <MessageIcon />
                         </Link>
                       </>
                     )}
-                    {vehicle?.photoUrl && (
-                      <img
-                        className="card-vehicle-thumb"
-                        src={vehicle.photoUrl}
-                        alt={vehicle.vehicleType}
-                      />
-                    )}
                   </div>
                 </div>
+                {vehicle && (
+                  <div>
+                    <span className="detail-label">Vehicle</span>
+                    <div className="card-media-row">
+                      {vehicle.photoUrl && (
+                        <img
+                          className="card-vehicle-thumb"
+                          src={vehicle.photoUrl}
+                          alt={vehicle.vehicleType}
+                        />
+                      )}
+                      <strong>{vehicle.vehicleType}</strong>
+                    </div>
+                  </div>
+                )}
                 <div>
                   <span className="detail-label">Estimated contribution</span>
                   <strong>{formatMoney(booking.priceEstimate)}</strong>

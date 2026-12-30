@@ -12,6 +12,7 @@ import {
   useMap,
 } from "react-leaflet";
 import { Link, useNavigate, useParams } from "react-router-dom";
+import { MessageIcon, PhoneIcon } from "../components/ActionIcons";
 import StatusPill from "../components/StatusPill";
 import { useToast } from "../components/ToastContext";
 import { useLanguage } from "../i18n/LanguageContext";
@@ -455,16 +456,20 @@ export default function TrackingPage() {
                 {driver?.phone && (
                   <div className="role-action-row" style={{ marginTop: 6 }}>
                     <a
-                      className="text-button"
+                      aria-label={`${t("action.call")} ${driver.name}`}
+                      className="icon-button"
                       href={`tel:${driver.phone.replace(/[^\d+]/g, "")}`}
+                      title={`${t("action.call")} ${driver.phone}`}
                     >
-                      Call {driver.phone}
+                      <PhoneIcon />
                     </a>
                     <Link
-                      className="text-button"
+                      aria-label={`${t("action.message")} ${driver.name}`}
+                      className="icon-button"
+                      title={t("action.message")}
                       to={`/contacts?user=${encodeURIComponent(driver.id)}`}
                     >
-                      Message
+                      <MessageIcon />
                     </Link>
                   </div>
                 )}

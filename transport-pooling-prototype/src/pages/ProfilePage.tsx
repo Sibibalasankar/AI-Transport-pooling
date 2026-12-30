@@ -305,7 +305,7 @@ export default function ProfilePage() {
           <article className="metric-card">
             <span className="metric-label">Published routes</span>
             <strong>{driverJourneys.length}</strong>
-            <span className="metric-footnote">Saved in MongoDB</span>
+            <span className="metric-footnote">Active &amp; planned routes</span>
           </article>
           <article className="metric-card">
             <span className="metric-label">Space available</span>
@@ -331,7 +331,7 @@ export default function ProfilePage() {
                 <p className="eyebrow">Account information</p>
                 <h2 id="driver-details-title">Contact &amp; region</h2>
               </div>
-              <span className="sample-label">MongoDB profile</span>
+              <span className="sample-label">Saved profile</span>
             </div>
             <dl className="profile-grid">
               <div>
@@ -616,7 +616,7 @@ export default function ProfilePage() {
               <p className="eyebrow">Account information</p>
               <h2 id="details-title">Contact &amp; farm details</h2>
             </div>
-            <span className="sample-label">MongoDB profile</span>
+            <span className="sample-label">Saved profile</span>
           </div>
           <dl className="profile-grid">
             <div>

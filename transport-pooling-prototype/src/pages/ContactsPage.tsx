@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useSearchParams } from "react-router-dom";
+import { MessageIcon, PhoneIcon } from "../components/ActionIcons";
 import StatusPill from "../components/StatusPill";
 import { useToast } from "../components/ToastContext";
 import { usePrototypeData } from "../data/PrototypeDataContext";
@@ -122,10 +123,12 @@ export default function ContactsPage() {
               </div>
             </div>
             <a
-              className="button button--quiet"
+              aria-label={`${t("action.call")} ${selectedUser.name}`}
+              className="icon-button"
               href={toTelHref(selectedUser.phone)}
+              title={`${t("action.call")} ${selectedUser.phone}`}
             >
-              {t("action.call")} {selectedUser.phone}
+              <PhoneIcon />
             </a>
           </header>
 
@@ -239,17 +242,21 @@ export default function ContactsPage() {
                       onClick={(e) => e.stopPropagation()}
                     >
                       <a
-                        className="button button--quiet"
+                        aria-label={`${t("action.call")} ${user.name}`}
+                        className="icon-button"
                         href={toTelHref(user.phone)}
+                        title={`${t("action.call")} ${user.phone}`}
                       >
-                        {t("action.call")}
+                        <PhoneIcon />
                       </a>
                       <button
-                        className="button"
+                        aria-label={`${t("action.message")} ${user.name}`}
+                        className="icon-button"
+                        title={t("action.message")}
                         type="button"
                         onClick={() => setSearchParams({ user: user.id })}
                       >
-                        {t("action.message")}
+                        <MessageIcon />
                       </button>
                     </div>
                   </div>

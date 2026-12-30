@@ -347,6 +347,17 @@ export default function LoginPage() {
               </button>
             </div>
           )}
+
+          <div className="apk-login-pill">
+            <span>{t("apk.hookTitle")}</span>
+            <a
+              className="apk-download-btn"
+              download="Fieldfare.apk"
+              href="/Fieldfare.apk"
+            >
+              {t("apk.downloadBtn")}
+            </a>
+          </div>
         </div>
       </section>
     </main>
