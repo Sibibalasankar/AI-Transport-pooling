@@ -22,6 +22,8 @@ export default function VehiclesPage() {
   const [showForm, setShowForm] = useState(false);
   const [editingVehicle, setEditingVehicle] = useState<Vehicle | null>(null);
   const [photoDraft, setPhotoDraft] = useState<string>("");
+  const [inspectingPhoto, setInspectingPhoto] = useState(false);
+  const formRef = useRef<HTMLFormElement>(null);
   const dialogRef = useRef<HTMLDialogElement>(null);
 
   const isModalOpen = showForm || Boolean(editingVehicle);
@@ -65,6 +67,39 @@ export default function VehiclesPage() {
         error instanceof Error ? error.message : "Could not load image.",
         "error",
       );
+    }
+  }
+
+  async function handleInspectVehiclePhoto() {
+    if (!photoDraft || inspectingPhoto) return;
+    setInspectingPhoto(true);
+    try {
+      const apiBase = (import.meta.env.VITE_API_BASE_URL ?? "/api").replace(/\/$/, "");
+      const res = await fetch(`${apiBase}/ai/inspect-photo`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ imageDataUrl: photoDraft, kind: "vehicle" }),
+      });
+      const body = (await res.json()) as {
+        vehicleType?: string;
+        cargoCategory?: CargoCategory;
+        features?: string[];
+        summary?: string;
+      };
+      const form = formRef.current;
+      if (form) {
+        const typeEl = form.elements.namedItem("vehicleType") as HTMLSelectElement | null;
+        const cargoEl = form.elements.namedItem("cargoCategory") as HTMLSelectElement | null;
+        const featEl = form.elements.namedItem("features") as HTMLInputElement | null;
+        if (typeEl && body.vehicleType) typeEl.value = body.vehicleType;
+        if (cargoEl && body.cargoCategory) cargoEl.value = body.cargoCategory;
+        if (featEl && body.features?.length) featEl.value = body.features.join(", ");
+      }
+      showToast(body.summary ?? "AI detected vehicle details.", "success");
+    } catch {
+      showToast("Could not analyze vehicle photo.", "error");
+    } finally {
+      setInspectingPhoto(false);
     }
   }
 
@@ -172,6 +207,7 @@ export default function VehiclesPage() {
             className="data-form"
             key={editingVehicle?.id ?? "new-vehicle"}
             onSubmit={handleSubmit}
+            ref={formRef}
           >
             <div className="field">
               <label htmlFor="vehicle-registration">Registration</label>
@@ -262,13 +298,23 @@ export default function VehiclesPage() {
                   />
                 </label>
                 {photoDraft ? (
-                  <button
-                    className="text-button"
-                    onClick={() => setPhotoDraft("")}
-                    type="button"
-                  >
-                    Remove
-                  </button>
+                  <>
+                    <button
+                      className="text-button"
+                      disabled={inspectingPhoto}
+                      onClick={() => void handleInspectVehiclePhoto()}
+                      type="button"
+                    >
+                      {inspectingPhoto ? "Detecting…" : "✨ AI Detect"}
+                    </button>
+                    <button
+                      className="text-button"
+                      onClick={() => setPhotoDraft("")}
+                      type="button"
+                    >
+                      Remove
+                    </button>
+                  </>
                 ) : null}
               </div>
             </div>

@@ -1,7 +1,8 @@
 import { router } from 'expo-router';
 import { LinearGradient } from 'expo-linear-gradient';
-import { useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
 import {
+  Animated,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -14,9 +15,11 @@ import {
 } from 'react-native';
 
 import { FieldfareMark } from '@/src/components/FieldfareBrand';
+import { useFieldfareData } from '@/src/data/FieldfareDataContext';
+import { useMobileLanguage } from '@/src/i18n/LanguageContext';
 import { colors } from '@/src/theme';
 
-type AssistantPath = '/(tabs)/find' | '/(tabs)/trips' | '/(tabs)/tracking';
+type AssistantPath = '/(tabs)/find' | '/(tabs)/trips' | '/(tabs)/tracking' | '/(tabs)/contacts' | '/(tabs)/profile' | '/(tabs)/home';
 
 interface AssistantAction {
   label: string;
@@ -62,30 +65,131 @@ function getReply(question: string): Omit<Message, 'id' | 'role'> {
 const quickQuestions = ['Find transport', 'Check my bookings', 'Track my trip'];
 
 export default function AssistantWidget() {
+  const { data, activeUserId, aiChat, deleteAiConversation } = useFieldfareData();
+  const { lang } = useMobileLanguage();
   const [isOpen, setIsOpen] = useState(false);
+  const [showHistory, setShowHistory] = useState(false);
   const [question, setQuestion] = useState('');
-  const [messages, setMessages] = useState<Message[]>([
-    {
-      id: 0,
-      role: 'assistant',
-      text: 'Hi! Ask me about finding transport, checking trips, or tracking a sample delivery.',
-    },
-  ]);
+  const [activeConvId, setActiveConvId] = useState('');
+  const [isThinking, setIsThinking] = useState(false);
+  const [pendingUserMsg, setPendingUserMsg] = useState<string | null>(null);
+  const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
+  const dotAnim = useRef(new Animated.Value(0)).current;
   const nextId = useRef(1);
 
-  function sendQuestion(text: string) {
-    const trimmed = text.trim();
-    if (!trimmed) return;
+  useEffect(() => {
+    if (!isThinking) {
+      dotAnim.setValue(0);
+      return;
+    }
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(dotAnim, {
+          toValue: 1,
+          duration: 500,
+          useNativeDriver: true,
+        }),
+        Animated.timing(dotAnim, {
+          toValue: 0,
+          duration: 500,
+          useNativeDriver: true,
+        }),
+      ]),
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [dotAnim, isThinking]);
 
-    const reply = getReply(trimmed);
-    const userId = nextId.current++;
-    const assistantId = nextId.current++;
-    setMessages((current) => [
-      ...current,
-      { id: userId, role: 'user', text: trimmed },
-      { id: assistantId, role: 'assistant', ...reply },
-    ]);
+  const conversations = useMemo(() => {
+    const userChats = (data.aiChats ?? []).filter((c) => c.userId === activeUserId);
+    const groups = new Map<
+      string,
+      { id: string; title: string; updatedAt: string; messages: Message[] }
+    >();
+    for (const msg of userChats) {
+      let g = groups.get(msg.conversationId);
+      if (!g) {
+        g = {
+          id: msg.conversationId,
+          title: msg.role === 'user' ? msg.text : 'Conversation',
+          updatedAt: msg.createdAt,
+          messages: [],
+        };
+        groups.set(msg.conversationId, g);
+      }
+      if (msg.role === 'user' && g.title === 'Conversation') g.title = msg.text;
+      g.updatedAt = msg.createdAt;
+      const mobilePath = mapWebPathToMobile(msg.action?.path);
+      g.messages.push({
+        id: nextId.current++,
+        role: msg.role,
+        text: msg.text,
+        action:
+          mobilePath && msg.action?.label
+            ? { label: msg.action.label, path: mobilePath }
+            : undefined,
+      });
+    }
+    return [...groups.values()].sort((a, b) =>
+      b.updatedAt.localeCompare(a.updatedAt),
+    );
+  }, [activeUserId, data.aiChats]);
+
+  useEffect(() => {
+    if (!activeConvId && conversations.length > 0) {
+      setActiveConvId(conversations[0].id);
+    }
+  }, [activeConvId, conversations]);
+
+  const messages: Message[] = useMemo(() => {
+    const found = conversations.find((c) => c.id === activeConvId);
+    if (found && found.messages.length > 0) return found.messages;
+    return [
+      {
+        id: 0,
+        role: 'assistant',
+        text:
+          lang === 'ta'
+            ? 'வணக்கம்! போக்குவரத்து, சுமைகள் அல்லது கண்காணிப்பு குறித்து கேளுங்கள்.'
+            : 'Hi! Ask me about finding transport, checking trips, or tracking a delivery.',
+      },
+    ];
+  }, [activeConvId, conversations, lang]);
+
+  function mapWebPathToMobile(path?: string): AssistantPath | undefined {
+    if (!path) return undefined;
+    if (path.startsWith('/tracking')) return '/(tabs)/tracking';
+    if (path.startsWith('/find-transport') || path.startsWith('/provider')) return '/(tabs)/find';
+    if (path.startsWith('/loads') || path.startsWith('/bookings')) return '/(tabs)/trips';
+    if (path.startsWith('/contacts')) return '/(tabs)/contacts';
+    if (path.startsWith('/profile')) return '/(tabs)/profile';
+    return '/(tabs)/home';
+  }
+
+  useEffect(() => {
+    if (isOpen && !showHistory && scrollRef.current) {
+      setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 60);
+    }
+  }, [isOpen, showHistory, messages.length, pendingUserMsg, isThinking]);
+
+  async function sendQuestion(text: string) {
+    const trimmed = text.trim();
+    if (!trimmed || isThinking) return;
+    const convId = activeConvId || `chat-${Date.now()}`;
+    if (!activeConvId) setActiveConvId(convId);
+    setPendingUserMsg(trimmed);
     setQuestion('');
+    setIsThinking(true);
+
+    try {
+      const reply = await aiChat(trimmed, lang, convId);
+      if (reply.conversationId) setActiveConvId(reply.conversationId);
+    } catch {
+      // Fallback handled silently
+    } finally {
+      setIsThinking(false);
+      setPendingUserMsg(null);
+    }
   }
 
   return (
@@ -131,21 +235,73 @@ export default function AssistantWidget() {
                 <FieldfareMark size={39} />
                 <View style={styles.headerCopy}>
                   <Text style={styles.panelTitle}>Fieldfare assistant</Text>
-                  <Text style={styles.panelSubtitle}>App help · sample information</Text>
+                  <Text style={styles.panelSubtitle}>AI assistant · EN / தமிழ்</Text>
                 </View>
-                <Pressable
-                  accessibilityLabel="Close assistant"
-                  accessibilityRole="button"
-                  onPress={() => setIsOpen(false)}
-                  style={styles.closeButton}
-                >
-                  <Text style={styles.closeText}>×</Text>
-                </Pressable>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                  <Pressable
+                    onPress={() => setShowHistory((v) => !v)}
+                    style={styles.closeButton}
+                  >
+                    <Text style={[styles.closeText, { fontSize: 11 }]}>
+                      {showHistory ? 'Chat' : `(${conversations.length})`}
+                    </Text>
+                  </Pressable>
+                  <Pressable
+                    onPress={() => {
+                      setActiveConvId(`chat-${Date.now()}`);
+                      setShowHistory(false);
+                    }}
+                    style={styles.closeButton}
+                  >
+                    <Text style={styles.closeText}>+</Text>
+                  </Pressable>
+                  <Pressable
+                    accessibilityLabel="Close assistant"
+                    accessibilityRole="button"
+                    onPress={() => setIsOpen(false)}
+                    style={styles.closeButton}
+                  >
+                    <Text style={styles.closeText}>×</Text>
+                  </Pressable>
+                </View>
               </View>
 
+              {showHistory ? (
+                <ScrollView
+                  contentContainerStyle={styles.messages}
+                  style={styles.messagesContainer}
+                >
+                  {conversations.map((c) => (
+                    <View
+                      key={c.id}
+                      style={[
+                        styles.message,
+                        styles.assistantMessage,
+                        { width: '100%', flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+                      ]}
+                    >
+                      <Pressable
+                        onPress={() => {
+                          setActiveConvId(c.id);
+                          setShowHistory(false);
+                        }}
+                        style={{ flex: 1 }}
+                      >
+                        <Text style={{ fontWeight: '700', color: colors.ink }}>{c.title}</Text>
+                        <Text style={{ fontSize: 11, color: colors.muted }}>{c.messages.length} msgs</Text>
+                      </Pressable>
+                      <Pressable onPress={() => void deleteAiConversation(c.id)}>
+                        <Text style={{ fontSize: 18, color: '#a94e3b', paddingHorizontal: 8 }}>×</Text>
+                      </Pressable>
+                    </View>
+                  ))}
+                </ScrollView>
+              ) : (
               <ScrollView
+                ref={scrollRef}
                 contentContainerStyle={styles.messages}
                 keyboardShouldPersistTaps="handled"
+                showsVerticalScrollIndicator={false}
                 style={styles.messagesContainer}
               >
                 {messages.map((message) => {
@@ -180,7 +336,35 @@ export default function AssistantWidget() {
                     </View>
                   );
                 })}
-                {messages.length === 1 ? (
+                {pendingUserMsg ? (
+                  <View style={[styles.message, styles.userMessage]}>
+                    <Text style={[styles.messageText, styles.userMessageText]}>
+                      {pendingUserMsg}
+                    </Text>
+                  </View>
+                ) : null}
+                {isThinking ? (
+                  <View style={[styles.message, styles.assistantMessage]}>
+                    <View style={{ flexDirection: 'row', gap: 5, paddingVertical: 4 }}>
+                      {[0, 1, 2].map((i) => (
+                        <Animated.View
+                          key={i}
+                          style={{
+                            width: 7,
+                            height: 7,
+                            borderRadius: 4,
+                            backgroundColor: colors.green,
+                            opacity: dotAnim.interpolate({
+                              inputRange: [0, 1],
+                              outputRange: i === 1 ? [0.9, 0.3] : [0.3, 0.95],
+                            }),
+                          }}
+                        />
+                      ))}
+                    </View>
+                  </View>
+                ) : null}
+                {messages.length === 1 && !pendingUserMsg ? (
                   <View style={styles.quickQuestions}>
                     {quickQuestions.map((item) => (
                       <Pressable
@@ -194,6 +378,7 @@ export default function AssistantWidget() {
                   </View>
                 ) : null}
               </ScrollView>
+              )}
 
               <View style={styles.inputRow}>
                 <TextInput

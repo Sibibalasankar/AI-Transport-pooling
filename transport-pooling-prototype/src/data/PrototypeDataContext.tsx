@@ -7,6 +7,7 @@ import {
 } from "react";
 import { useAuth } from "../auth/AuthContext";
 import type {
+  AiChatMessage,
   AppNotification,
   Booking,
   BookingStatus,
@@ -49,6 +50,7 @@ interface BootstrapData {
   trackingUpdates: TrackingUpdate[];
   notifications: AppNotification[];
   messages: DirectMessage[];
+  aiChats: AiChatMessage[];
   dashboard: DashboardAnalytics;
 }
 
@@ -61,6 +63,8 @@ interface PrototypeDataContextValue extends BootstrapData {
   markAllNotificationsRead: () => Promise<void>;
   deleteNotification: (notificationId: string) => Promise<void>;
   sendMessage: (recipientId: string, text: string) => Promise<void>;
+  deleteAiConversation: (conversationId: string) => Promise<void>;
+  reloadData: () => Promise<void>;
   updateProfile: (
     profile: Pick<Farmer, "name" | "farmName" | "phone" | "homeRegion"> & {
       photoUrl?: string;
@@ -206,6 +210,9 @@ export function PrototypeDataProvider({ children }: { children: ReactNode }) {
   const userNotifications = bootstrap.notifications.filter(
     (item) => item.recipientId === activeUserId,
   );
+  const userAiChats = (bootstrap.aiChats ?? []).filter(
+    (item) => item.userId === activeUserId,
+  );
   const unreadNotificationsCount = userNotifications.filter(
     (item) => !item.read,
   ).length;
@@ -216,10 +223,18 @@ export function PrototypeDataProvider({ children }: { children: ReactNode }) {
         ...bootstrap,
         currentFarmer: activeFarmer,
         notifications: userNotifications,
+        aiChats: userAiChats,
         activeRole,
         activeDriver,
         activeUserId,
         unreadNotificationsCount,
+        reloadData: reload,
+        deleteAiConversation: async (conversationId) => {
+          await request(`/ai/chats/${encodeURIComponent(conversationId)}`, {
+            method: "DELETE",
+          });
+          await reload();
+        },
         markNotificationRead: async (notificationId) => {
           await request(`/notifications/${encodeURIComponent(notificationId)}/read`, {
             method: "PATCH",
