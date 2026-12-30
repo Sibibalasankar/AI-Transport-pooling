@@ -1,5 +1,7 @@
+import Constants from 'expo-constants';
 import {
   createContext,
+  useCallback,
   useContext,
   useEffect,
   useState,
@@ -8,15 +10,35 @@ import {
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import type {
+  AppNotification,
   Booking,
+  BookingStatus,
+  DashboardAnalytics,
+  DirectMessage,
   Farmer,
   Journey,
+  JourneyStatus,
   LoadRequest,
+  LoadStatus,
   TrackingUpdate,
   User,
   Vehicle,
 } from '../../../src/models';
 import { colors } from '@/src/theme';
+
+export type WorkspaceRole = 'farmer' | 'driver';
+type NewLoad = Omit<LoadRequest, 'id' | 'farmerId' | 'status'>;
+type NewVehicle = Omit<Vehicle, 'id' | 'ownerId' | 'verified'>;
+type NewJourney = Pick<
+  Journey,
+  | 'vehicleId'
+  | 'route'
+  | 'departureAt'
+  | 'arrivalAt'
+  | 'capacityKg'
+  | 'cargoCategories'
+  | 'priceEstimate'
+>;
 
 interface BootstrapData {
   currentFarmer: Farmer;
@@ -26,22 +48,83 @@ interface BootstrapData {
   bookings: Booking[];
   vehicles: Vehicle[];
   trackingUpdates: TrackingUpdate[];
+  notifications: AppNotification[];
+  messages: DirectMessage[];
+  dashboard?: DashboardAnalytics;
+}
+
+interface ToastState {
+  message: string;
+  type: 'success' | 'error';
 }
 
 interface FieldfareDataContextValue {
   data: BootstrapData;
+  activeUserId: string;
+  activeRole: WorkspaceRole;
+  activeDriver: User | undefined;
+  notifications: AppNotification[];
+  unreadNotificationsCount: number;
+  setLoggedInUserId: (id: string | null) => void;
+  loginWithPhone: (phone: string) => Promise<User>;
+  logout: () => void;
+  showToast: (message: string, type?: 'success' | 'error') => void;
   updateProfile: (
-    profile: Pick<Farmer, 'name' | 'farmName' | 'phone' | 'homeRegion'>,
+    profile: Pick<Farmer, 'name' | 'farmName' | 'phone' | 'homeRegion'> & {
+      photoUrl?: string;
+    },
   ) => Promise<void>;
-  createBooking: (journeyId: string) => Promise<void>;
+  updateDriverProfile: (
+    driverId: string,
+    profile: Pick<User, 'name' | 'phone' | 'homeRegion'> & { photoUrl?: string },
+  ) => Promise<void>;
+  createLoad: (load: NewLoad) => Promise<void>;
+  updateLoad: (loadId: string, load: Partial<NewLoad>) => Promise<void>;
+  updateLoadStatus: (loadId: string, status: LoadStatus) => Promise<void>;
+  deleteLoad: (loadId: string) => Promise<void>;
+  createBooking: (
+    journeyId: string,
+    options?: { weightKg?: number; loadRequestId?: string },
+  ) => Promise<void>;
+  updateBookingStatus: (bookingId: string, status: BookingStatus) => Promise<void>;
+  deleteBooking: (bookingId: string) => Promise<void>;
+  publishJourney: (journey: NewJourney) => Promise<void>;
+  updateJourney: (journeyId: string, journey: Partial<NewJourney>) => Promise<void>;
+  updateJourneyStatus: (journeyId: string, status: JourneyStatus) => Promise<void>;
+  deleteJourney: (journeyId: string) => Promise<void>;
+  addVehicle: (vehicle: NewVehicle) => Promise<void>;
+  updateVehicle: (vehicleId: string, vehicle: Partial<NewVehicle>) => Promise<void>;
+  deleteVehicle: (vehicleId: string) => Promise<void>;
+  updateTracking: (
+    bookingId: string,
+    update: { progressPercent: number; currentArea?: string; eta?: string },
+  ) => Promise<void>;
+  markNotificationRead: (id: string) => Promise<void>;
+  markAllNotificationsRead: () => Promise<void>;
+  deleteNotification: (id: string) => Promise<void>;
+  sendMessage: (recipientId: string, text: string) => Promise<void>;
   refresh: () => Promise<void>;
 }
 
+function resolveApiBaseUrl(): string {
+  if (process.env.EXPO_PUBLIC_API_URL) {
+    return process.env.EXPO_PUBLIC_API_URL.replace(/\/$/, '');
+  }
+  const hostUri =
+    Constants.expoConfig?.hostUri ??
+    (Constants as unknown as { manifest2?: { extra?: { expoGo?: { debuggerHost?: string } } } })
+      .manifest2?.extra?.expoGo?.debuggerHost;
+  const host = hostUri?.split(':')[0];
+  if (host) {
+    return `http://${host}:3001/api`;
+  }
+  return 'http://localhost:3001/api';
+}
+
 const FieldfareDataContext = createContext<FieldfareDataContextValue | null>(null);
-const apiBaseUrl = (process.env.EXPO_PUBLIC_API_URL ?? 'http://localhost:3001/api').replace(
-  /\/$/,
-  '',
-);
+const apiBaseUrl = resolveApiBaseUrl();
+
+let persistedMobileUserId: string | null = null;
 
 async function request<T>(path: string, options?: RequestInit): Promise<T> {
   const response = await fetch(`${apiBaseUrl}${path}`, {
@@ -60,13 +143,55 @@ async function request<T>(path: string, options?: RequestInit): Promise<T> {
   return response.json() as Promise<T>;
 }
 
+export async function authenticateMobileUser(phone: string): Promise<User> {
+  const res = await request<{ user: User }>('/auth/login', {
+    method: 'POST',
+    body: JSON.stringify({ phone }),
+  });
+  persistedMobileUserId = res.user.id;
+  return res.user;
+}
+
+export async function registerMobileUser(payload: {
+  name: string;
+  phone: string;
+  role: 'farmer' | 'driver';
+  homeRegion: string;
+  farmName?: string;
+}): Promise<User> {
+  const res = await request<{ user: User }>('/auth/register', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+  persistedMobileUserId = res.user.id;
+  return res.user;
+}
+
 export function FieldfareDataProvider({ children }: { children: ReactNode }) {
   const [data, setData] = useState<BootstrapData | null>(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
+  const [loggedInUserId, setLoggedInUserIdState] = useState<string | null>(
+    () => persistedMobileUserId,
+  );
+  const [toast, setToast] = useState<ToastState | null>(null);
 
-  async function refresh(): Promise<void> {
-    setLoading(true);
+  const showToast = useCallback(
+    (message: string, type: 'success' | 'error' = 'success') => {
+      setToast({ message, type });
+      setTimeout(() => {
+        setToast((current) => (current?.message === message ? null : current));
+      }, 3800);
+    },
+    [],
+  );
+
+  function setLoggedInUserId(id: string | null) {
+    persistedMobileUserId = id;
+    setLoggedInUserIdState(id);
+  }
+
+  const refresh = useCallback(async (): Promise<void> => {
     setError('');
     try {
       setData(await request<BootstrapData>('/bootstrap'));
@@ -76,28 +201,25 @@ export function FieldfareDataProvider({ children }: { children: ReactNode }) {
     } finally {
       setLoading(false);
     }
-  }
+  }, []);
 
   useEffect(() => {
     void refresh().catch(() => undefined);
-  }, []);
+    const interval = setInterval(() => {
+      void refresh().catch(() => undefined);
+    }, 15_000);
+    return () => clearInterval(interval);
+  }, [refresh]);
 
-  async function createBooking(journeyId: string): Promise<void> {
-    await request<Booking>('/bookings', {
-      method: 'POST',
-      body: JSON.stringify({ journeyId }),
-    });
+  async function loginWithPhone(phone: string): Promise<User> {
+    const user = await authenticateMobileUser(phone);
+    setLoggedInUserId(user.id);
     await refresh();
+    return user;
   }
 
-  async function updateProfile(
-    profile: Pick<Farmer, 'name' | 'farmName' | 'phone' | 'homeRegion'>,
-  ): Promise<void> {
-    await request<Farmer>('/profile', {
-      method: 'PATCH',
-      body: JSON.stringify(profile),
-    });
-    await refresh();
+  function logout() {
+    setLoggedInUserId(null);
   }
 
   if (!data) {
@@ -119,11 +241,210 @@ export function FieldfareDataProvider({ children }: { children: ReactNode }) {
     );
   }
 
+  const activeUser =
+    data.users.find((u) => u.id === loggedInUserId) ?? data.currentFarmer;
+  const activeUserId = activeUser.id;
+  const activeRole: WorkspaceRole =
+    activeUser.role === 'driver' ? 'driver' : 'farmer';
+  const activeDriver = activeRole === 'driver' ? activeUser : undefined;
+  const activeFarmer: Farmer =
+    activeRole === 'farmer'
+      ? {
+          ...data.currentFarmer,
+          ...activeUser,
+          role: 'farmer',
+          farmName:
+            (activeUser as Farmer).farmName ?? data.currentFarmer.farmName,
+        }
+      : data.currentFarmer;
+  const normalizedData = { ...data, currentFarmer: activeFarmer };
+  const notifications = (data.notifications ?? []).filter(
+    (item) => item.recipientId === activeUserId,
+  );
+  const unreadNotificationsCount = notifications.filter((item) => !item.read).length;
+
   return (
     <FieldfareDataContext.Provider
-      value={{ data, updateProfile, createBooking, refresh }}
+      value={{
+        data: normalizedData,
+        activeUserId,
+        activeRole,
+        activeDriver,
+        notifications,
+        unreadNotificationsCount,
+        setLoggedInUserId,
+        loginWithPhone,
+        logout,
+        showToast,
+        refresh,
+        updateProfile: async (profile) => {
+          await request<Farmer>('/profile', {
+            method: 'PATCH',
+            body: JSON.stringify({ ...profile, farmerId: activeFarmer.id }),
+          });
+          await refresh();
+        },
+        updateDriverProfile: async (driverId, profile) => {
+          await request<User>(`/users/${encodeURIComponent(driverId)}`, {
+            method: 'PATCH',
+            body: JSON.stringify(profile),
+          });
+          await refresh();
+        },
+        createLoad: async (load) => {
+          await request<LoadRequest>('/load-requests', {
+            method: 'POST',
+            body: JSON.stringify({ ...load, farmerId: data.currentFarmer.id }),
+          });
+          await refresh();
+        },
+        updateLoad: async (loadId, load) => {
+          await request<LoadRequest>(`/load-requests/${encodeURIComponent(loadId)}`, {
+            method: 'PATCH',
+            body: JSON.stringify(load),
+          });
+          await refresh();
+        },
+        updateLoadStatus: async (loadId, status) => {
+          await request<LoadRequest>(`/load-requests/${encodeURIComponent(loadId)}`, {
+            method: 'PATCH',
+            body: JSON.stringify({ status }),
+          });
+          await refresh();
+        },
+        deleteLoad: async (loadId) => {
+          await request(`/load-requests/${encodeURIComponent(loadId)}`, {
+            method: 'DELETE',
+          });
+          await refresh();
+        },
+        createBooking: async (journeyId, options) => {
+          await request<Booking>('/bookings', {
+            method: 'POST',
+            body: JSON.stringify({
+              journeyId,
+              farmerId: data.currentFarmer.id,
+              ...options,
+            }),
+          });
+          await refresh();
+        },
+        updateBookingStatus: async (bookingId, status) => {
+          await request<Booking>(`/bookings/${encodeURIComponent(bookingId)}`, {
+            method: 'PATCH',
+            body: JSON.stringify({ status }),
+          });
+          await refresh();
+        },
+        deleteBooking: async (bookingId) => {
+          await request(`/bookings/${encodeURIComponent(bookingId)}`, {
+            method: 'DELETE',
+          });
+          await refresh();
+        },
+        publishJourney: async (journey) => {
+          await request<Journey>('/journeys', {
+            method: 'POST',
+            body: JSON.stringify(journey),
+          });
+          await refresh();
+        },
+        updateJourney: async (journeyId, journey) => {
+          await request<Journey>(`/journeys/${encodeURIComponent(journeyId)}`, {
+            method: 'PATCH',
+            body: JSON.stringify(journey),
+          });
+          await refresh();
+        },
+        updateJourneyStatus: async (journeyId, status) => {
+          await request<Journey>(`/journeys/${encodeURIComponent(journeyId)}`, {
+            method: 'PATCH',
+            body: JSON.stringify({ status }),
+          });
+          await refresh();
+        },
+        deleteJourney: async (journeyId) => {
+          await request(`/journeys/${encodeURIComponent(journeyId)}`, {
+            method: 'DELETE',
+          });
+          await refresh();
+        },
+        addVehicle: async (vehicle) => {
+          await request<Vehicle>('/vehicles', {
+            method: 'POST',
+            body: JSON.stringify({ ...vehicle, ownerId: activeUserId }),
+          });
+          await refresh();
+        },
+        updateVehicle: async (vehicleId, vehicle) => {
+          await request<Vehicle>(`/vehicles/${encodeURIComponent(vehicleId)}`, {
+            method: 'PATCH',
+            body: JSON.stringify(vehicle),
+          });
+          await refresh();
+        },
+        deleteVehicle: async (vehicleId) => {
+          await request(`/vehicles/${encodeURIComponent(vehicleId)}`, {
+            method: 'DELETE',
+          });
+          await refresh();
+        },
+        updateTracking: async (bookingId, update) => {
+          await request<TrackingUpdate>(
+            `/tracking/${encodeURIComponent(bookingId)}`,
+            {
+              method: 'PATCH',
+              body: JSON.stringify(update),
+            },
+          );
+          await refresh();
+        },
+        markNotificationRead: async (id) => {
+          await request(`/notifications/${encodeURIComponent(id)}/read`, {
+            method: 'PATCH',
+          });
+          await refresh();
+        },
+        markAllNotificationsRead: async () => {
+          await request('/notifications/read-all', {
+            method: 'PATCH',
+            body: JSON.stringify({ recipientId: activeUserId }),
+          });
+          await refresh();
+        },
+        deleteNotification: async (id) => {
+          await request(`/notifications/${encodeURIComponent(id)}`, {
+            method: 'DELETE',
+          });
+          await refresh();
+        },
+        sendMessage: async (recipientId, text) => {
+          await request<DirectMessage>('/messages', {
+            method: 'POST',
+            body: JSON.stringify({
+              senderId: activeUserId,
+              recipientId,
+              text,
+            }),
+          });
+          await refresh();
+        },
+      }}
     >
       {children}
+      {toast ? (
+        <View
+          style={[
+            styles.toast,
+            toast.type === 'error' ? styles.toastError : styles.toastSuccess,
+          ]}
+        >
+          <Text style={styles.toastText}>{toast.message}</Text>
+          <Pressable onPress={() => setToast(null)}>
+            <Text style={styles.toastClose}>×</Text>
+          </Pressable>
+        </View>
+      ) : null}
     </FieldfareDataContext.Provider>
   );
 }
@@ -166,6 +487,44 @@ const styles = StyleSheet.create({
   },
   retryText: {
     color: colors.green,
+    fontWeight: '700',
+  },
+  toast: {
+    position: 'absolute',
+    top: 52,
+    left: 16,
+    right: 16,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    borderRadius: 12,
+    backgroundColor: colors.white,
+    borderWidth: 1,
+    borderColor: colors.line,
+    borderLeftWidth: 4,
+    shadowColor: '#18221b',
+    shadowOpacity: 0.14,
+    shadowRadius: 12,
+    elevation: 6,
+  },
+  toastSuccess: {
+    borderLeftColor: colors.green,
+  },
+  toastError: {
+    borderLeftColor: '#ba6c5a',
+  },
+  toastText: {
+    flex: 1,
+    color: colors.ink,
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  toastClose: {
+    marginLeft: 10,
+    color: colors.muted,
+    fontSize: 18,
     fontWeight: '700',
   },
 });

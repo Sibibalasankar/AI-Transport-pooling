@@ -112,7 +112,10 @@ type StoredDocument = Document & { _id: string };
 
 app.use(
   cors({
-    origin: (process.env.CORS_ORIGINS ?? "http://localhost:5173")
+    origin: (
+      process.env.CORS_ORIGINS ??
+      "http://localhost:5173,http://localhost:8081"
+    )
       .split(",")
       .map((origin) => origin.trim()),
   }),
@@ -327,6 +330,63 @@ app.get("/api/health", async (_req, res) => {
   res.json({ status: "ok" });
 });
 
+app.post("/api/auth/register", async (req, res) => {
+  const body = objectBody(req);
+  const role = body.role;
+  if (role !== "farmer" && role !== "driver") {
+    throw Object.assign(new Error("Role must be farmer or driver."), {
+      status: 400,
+    });
+  }
+
+  const name = requiredString(body, "name", 100);
+  const homeRegion = requiredString(body, "homeRegion", 100);
+  const phoneDigits = normalizePhone(requiredString(body, "phone", 30));
+  if (phoneDigits.length !== 10) {
+    throw Object.assign(new Error("Enter a valid 10-digit mobile number."), {
+      status: 400,
+    });
+  }
+
+  const existingUsers = await getDocuments<User>("users");
+  if (existingUsers.some((u) => normalizePhone(u.phone) === phoneDigits)) {
+    throw Object.assign(
+      new Error(`An account with +91 ${phoneDigits} already exists.`),
+      { status: 409 },
+    );
+  }
+
+  const formattedPhone = `+91 ${phoneDigits.slice(0, 5)} ${phoneDigits.slice(5)}`;
+  const id = `${role}-${randomUUID().slice(0, 8)}`;
+  const user: User = {
+    id,
+    name,
+    role,
+    phone: formattedPhone,
+    homeRegion,
+    verified: false,
+  };
+
+  const db = await connectToDatabase();
+  await db.collection<StoredDocument>("users").insertOne({ _id: id, ...user });
+
+  if (role === "farmer") {
+    const farmName = requiredString(body, "farmName", 100);
+    const farmer: Farmer = {
+      ...user,
+      role: "farmer",
+      farmName,
+    };
+    await db
+      .collection<StoredDocument>("farmers")
+      .insertOne({ _id: id, ...farmer });
+    res.status(201).json({ user: farmer });
+    return;
+  }
+
+  res.status(201).json({ user });
+});
+
 app.post("/api/auth/login", async (req, res) => {
   const body = objectBody(req);
   const phone = normalizePhone(requiredString(body, "phone", 30));
@@ -358,6 +418,7 @@ app.get("/api/bootstrap", async (_req, res) => {
   const db = await connectToDatabase();
   const [
     currentFarmer,
+    farmers,
     users,
     loadRequests,
     journeys,
@@ -369,6 +430,7 @@ app.get("/api/bootstrap", async (_req, res) => {
     dashboard,
   ] = await Promise.all([
     getDocument<Farmer>("farmers", "farmer-kavitha"),
+    getDocuments<Farmer>("farmers"),
     getDocuments<User>("users"),
     getDocuments<LoadRequest>("loadRequests"),
     getDocuments<Journey>("journeys"),
@@ -397,11 +459,13 @@ app.get("/api/bootstrap", async (_req, res) => {
     );
   }
 
+  const farmerMap = new Map(farmers.map((f) => [f.id, f]));
   res.json({
     currentFarmer,
-    users: users.map((user) =>
-      user.id === currentFarmer.id ? { ...user, ...currentFarmer } : user,
-    ),
+    users: users.map((user) => {
+      const f = farmerMap.get(user.id);
+      return f ? { ...user, ...f } : user;
+    }),
     loadRequests,
     journeys,
     bookings,
@@ -488,6 +552,10 @@ app.delete("/api/notifications/:id", async (req, res) => {
 
 app.patch("/api/profile", async (req, res) => {
   const body = objectBody(req);
+  const farmerId =
+    typeof body.farmerId === "string" && body.farmerId.trim()
+      ? body.farmerId.trim()
+      : "farmer-kavitha";
   const photoUrl = optionalPhotoUrl(body);
   const profile: Record<string, unknown> = {
     name: requiredString(body, "name", 100),
@@ -501,10 +569,10 @@ app.patch("/api/profile", async (req, res) => {
   const db = await connectToDatabase();
   const result = await db
     .collection<StoredDocument>("farmers")
-    .updateOne({ _id: "farmer-kavitha" }, { $set: profile });
+    .updateOne({ _id: farmerId }, { $set: profile });
   await db
     .collection<StoredDocument>("users")
-    .updateOne({ _id: "farmer-kavitha" }, { $set: profile });
+    .updateOne({ _id: farmerId }, { $set: profile });
 
   if (!result.matchedCount) {
     throw Object.assign(new Error("Farmer profile was not found."), {
@@ -512,7 +580,7 @@ app.patch("/api/profile", async (req, res) => {
     });
   }
 
-  res.json(await getDocument<Farmer>("farmers", "farmer-kavitha"));
+  res.json(await getDocument<Farmer>("farmers", farmerId));
 });
 
 app.post("/api/load-requests", async (req, res) => {

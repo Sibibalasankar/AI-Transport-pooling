@@ -1,17 +1,38 @@
 import { router } from 'expo-router';
 import { LinearGradient } from 'expo-linear-gradient';
 import { StatusBar } from 'expo-status-bar';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useState } from 'react';
+import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import FieldfareBrand from '@/src/components/FieldfareBrand';
 import FieldfareButton from '@/src/components/FieldfareButton';
 import JourneyCard from '@/src/components/JourneyCard';
 import { useFieldfareData } from '@/src/data/FieldfareDataContext';
+import { useMobileLanguage } from '@/src/i18n/LanguageContext';
 import { colors } from '@/src/theme';
 
 export default function HomeScreen() {
-  const { data } = useFieldfareData();
+  const {
+    data,
+    activeRole,
+    activeDriver,
+    notifications,
+    unreadNotificationsCount,
+    markNotificationRead,
+    markAllNotificationsRead,
+  } = useFieldfareData();
+  const { t } = useMobileLanguage();
+  const [showNotifications, setShowNotifications] = useState(false);
+
+  const activeUser = activeRole === 'driver' && activeDriver ? activeDriver : data.currentFarmer;
+  const initials = activeUser.name
+    .split(' ')
+    .filter(Boolean)
+    .map((p) => p[0])
+    .join('')
+    .slice(0, 2)
+    .toUpperCase();
   const weeklyLoads = Array.from({ length: 7 }, (_, index) => {
     const date = new Date();
     date.setDate(date.getDate() + index);
@@ -48,20 +69,84 @@ export default function HomeScreen() {
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
         <View style={styles.header}>
           <FieldfareBrand />
-          <Pressable
-            accessibilityLabel="Open profile"
-            accessibilityRole="button"
-            onPress={() => router.push('/(tabs)/profile')}
-            style={styles.avatar}
-          >
-            <Text style={styles.avatarText}>HS</Text>
-          </Pressable>
+          <View style={styles.headerRight}>
+            <Pressable
+              accessibilityLabel="Notifications"
+              onPress={() => setShowNotifications(true)}
+              style={styles.bellBtn}
+            >
+              <Text style={styles.bellText}>🔔</Text>
+              {unreadNotificationsCount > 0 ? (
+                <View style={styles.badge}>
+                  <Text style={styles.badgeText}>{unreadNotificationsCount}</Text>
+                </View>
+              ) : null}
+            </Pressable>
+            <Pressable
+              accessibilityLabel="Open profile"
+              accessibilityRole="button"
+              onPress={() => router.push('/(tabs)/profile')}
+              style={styles.avatar}
+            >
+              <Text style={styles.avatarText}>{initials}</Text>
+            </Pressable>
+          </View>
         </View>
 
+        <Modal
+          animationType="slide"
+          transparent
+          visible={showNotifications}
+          onRequestClose={() => setShowNotifications(false)}
+        >
+          <View style={styles.modalBackdrop}>
+            <View style={styles.modalCard}>
+              <View style={styles.modalHeader}>
+                <Text style={styles.modalTitle}>
+                  {t('notifications.title')} ({unreadNotificationsCount})
+                </Text>
+                <View style={styles.modalHeaderActions}>
+                  {unreadNotificationsCount > 0 ? (
+                    <Pressable onPress={() => void markAllNotificationsRead()}>
+                      <Text style={styles.markAllText}>{t('notifications.markAll')}</Text>
+                    </Pressable>
+                  ) : null}
+                  <Pressable onPress={() => setShowNotifications(false)}>
+                    <Text style={styles.closeModalText}>×</Text>
+                  </Pressable>
+                </View>
+              </View>
+              <ScrollView style={styles.modalList}>
+                {notifications.length === 0 ? (
+                  <Text style={styles.emptyNotif}>{t('notifications.empty')}</Text>
+                ) : (
+                  notifications.map((n) => (
+                    <Pressable
+                      key={n.id}
+                      onPress={() => {
+                        if (!n.read) void markNotificationRead(n.id);
+                        setShowNotifications(false);
+                      }}
+                      style={[styles.notifItem, !n.read && styles.notifItemUnread]}
+                    >
+                      <Text style={styles.notifTitle}>{n.title}</Text>
+                      <Text style={styles.notifMsg}>{n.message}</Text>
+                    </Pressable>
+                  ))
+                )}
+              </ScrollView>
+            </View>
+          </View>
+        </Modal>
+
         <Text style={styles.greeting}>
-          Good morning, {data.currentFarmer.name.split(' ')[0]}
+          {t('dash.goodMorning', { name: activeUser.name.split(' ')[0] })}
         </Text>
-        <Text style={styles.subtitle}>Where should your harvest go today?</Text>
+        <Text style={styles.subtitle}>
+          {activeRole === 'driver'
+            ? t('dash.driverIntro', { region: activeUser.homeRegion })
+            : t('dash.farmerIntro', { region: activeUser.homeRegion })}
+        </Text>
 
         <View style={styles.sectionHeading}>
           <Text style={styles.sectionTitle}>Quick stats</Text>
@@ -445,4 +530,63 @@ const styles = StyleSheet.create({
     lineHeight: 16,
     textAlign: 'center',
   },
+  headerRight: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  bellBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 12,
+    backgroundColor: colors.white,
+    borderWidth: 1,
+    borderColor: colors.line,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  bellText: { fontSize: 17 },
+  badge: {
+    position: 'absolute',
+    top: -4,
+    right: -4,
+    minWidth: 18,
+    height: 18,
+    borderRadius: 9,
+    backgroundColor: '#ba6c5a',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 4,
+  },
+  badgeText: { color: colors.white, fontSize: 10, fontWeight: '800' },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.35)',
+    justifyContent: 'flex-end',
+  },
+  modalCard: {
+    maxHeight: '70%',
+    backgroundColor: colors.white,
+    borderTopLeftRadius: 20,
+    borderTopRightRadius: 20,
+    padding: 18,
+  },
+  modalHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 12,
+  },
+  modalHeaderActions: { flexDirection: 'row', alignItems: 'center', gap: 14 },
+  modalTitle: { fontSize: 17, fontWeight: '800', color: colors.ink },
+  markAllText: { color: colors.green, fontSize: 12, fontWeight: '700' },
+  closeModalText: { fontSize: 24, color: colors.muted, lineHeight: 24 },
+  modalList: { gap: 8 },
+  emptyNotif: { paddingVertical: 24, textAlign: 'center', color: colors.muted },
+  notifItem: {
+    padding: 12,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: colors.line,
+    marginBottom: 8,
+  },
+  notifItemUnread: { backgroundColor: colors.pale, borderColor: '#b7ccb9' },
+  notifTitle: { fontSize: 13, fontWeight: '700', color: colors.ink },
+  notifMsg: { marginTop: 2, fontSize: 12, color: colors.muted },
 });

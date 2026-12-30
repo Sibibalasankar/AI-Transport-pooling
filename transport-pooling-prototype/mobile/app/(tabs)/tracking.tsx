@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import {
   Animated,
+  Pressable,
   ScrollView,
   StyleSheet,
   Text,
@@ -9,16 +10,54 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { useFieldfareData } from '@/src/data/FieldfareDataContext';
+import { useMobileLanguage } from '@/src/i18n/LanguageContext';
 import { colors } from '@/src/theme';
 
 export default function TrackingScreen() {
-  const { data } = useFieldfareData();
-  const booking = data.bookings.find((item) => item.status === 'in_transit');
-  const update = data.trackingUpdates.find(
-    (item) => item.bookingId === booking?.id,
+  const {
+    data,
+    activeRole,
+    updateTracking,
+    updateBookingStatus,
+    updateLoadStatus,
+    showToast,
+  } = useFieldfareData();
+  const { t } = useMobileLanguage();
+
+  const inTransitBookings = data.bookings.filter((item) => item.status === 'in_transit');
+  const linkedLoadIds = new Set(
+    inTransitBookings.map((b) => b.loadRequestId).filter((id): id is string => Boolean(id)),
   );
-  const journey = data.journeys.find((item) => item.id === booking?.journeyId);
-  const load = data.loadRequests.find((item) => item.id === booking?.loadRequestId);
+  const inTransitLoads = data.loadRequests.filter(
+    (l) => l.status === 'in_transit' && !linkedLoadIds.has(l.id),
+  );
+
+  const booking = inTransitBookings[0];
+  const load = booking
+    ? data.loadRequests.find((item) => item.id === booking.loadRequestId)
+    : inTransitLoads[0];
+  const journey = booking
+    ? data.journeys.find((item) => item.id === booking.journeyId)
+    : undefined;
+  const targetId = booking?.id ?? load?.id;
+  const storedUpdate = data.trackingUpdates.find(
+    (item) => item.bookingId === targetId,
+  );
+  const fallbackLabels = journey?.route ?? (load ? [load.pickup, load.destination] : []);
+  const update =
+    storedUpdate ??
+    (fallbackLabels.length >= 2 && targetId
+      ? {
+          bookingId: targetId,
+          routeLabels: fallbackLabels,
+          routeCoordinates: [],
+          currentLocation: { latitude: 11.0, longitude: 78.8 },
+          currentArea: `Near ${fallbackLabels[0]}`,
+          eta: 'In transit',
+          progressPercent: 25,
+          lastUpdatedAt: new Date().toISOString(),
+        }
+      : undefined);
   const driver = data.users.find((item) => item.id === journey?.driverId);
   const vehicle = data.vehicles.find((item) => item.id === journey?.vehicleId);
   const currentStopIndex = update
@@ -100,31 +139,34 @@ export default function TrackingScreen() {
     ],
   };
 
-  if (!booking || !update || !journey) {
+  if (!update || (!booking && !load)) {
     return (
       <SafeAreaView style={styles.safeArea} edges={['top']}>
         <ScrollView contentContainerStyle={styles.content}>
-          <Text style={styles.eyebrow}>TRIP UPDATES</Text>
-          <Text style={styles.title}>No trip to track</Text>
+          <Text style={styles.eyebrow}>{t('nav.tracking')}</Text>
+          <Text style={styles.title}>{t('tracking.noneTitle')}</Text>
           <Text style={styles.subtitle}>
-            Tracking details appear when a booking has an in-transit update.
+            {t('tracking.noneCopy')}
           </Text>
         </ScrollView>
       </SafeAreaView>
     );
   }
 
+  const routeStart = update.routeLabels[0] ?? '';
+  const routeEnd = update.routeLabels[update.routeLabels.length - 1] ?? '';
+
   return (
     <SafeAreaView style={styles.safeArea} edges={['top']}>
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-        <Text style={styles.eyebrow}>TRIP UPDATES</Text>
-        <Text style={styles.title}>Live tracking</Text>
+        <Text style={styles.eyebrow}>{t('nav.tracking')}</Text>
+        <Text style={styles.title}>{t('tracking.title')}</Text>
         <Text style={styles.subtitle}>
-          Follow the trip from {journey.route[0]} to {journey.route[journey.route.length - 1]}.
+          {routeStart} → {routeEnd}
         </Text>
 
         <View
-          accessibilityLabel={`Schematic route from ${journey.route[0]} to ${journey.route[journey.route.length - 1]}, currently ${update.currentArea}`}
+          accessibilityLabel={`Schematic route from ${routeStart} to ${routeEnd}, currently ${update.currentArea}`}
           style={styles.map}
         >
           <View style={[styles.fieldPatch, styles.fieldPatchOne]} />
@@ -140,7 +182,7 @@ export default function TrackingScreen() {
 
           <View style={[styles.mapStop, styles.pickupStop]}>
             <View style={styles.mapStopDot} />
-            <Text style={styles.mapStopText}>{journey.route[0]}</Text>
+            <Text style={styles.mapStopText}>{routeStart}</Text>
           </View>
           <View style={[styles.mapStop, styles.currentStop]}>
             <View style={styles.currentMarkerWrap}>
@@ -160,7 +202,7 @@ export default function TrackingScreen() {
           </View>
           <View style={[styles.mapStop, styles.destinationStop]}>
             <View style={[styles.mapStopDot, styles.destinationDot]} />
-            <Text style={styles.mapStopText}>{journey.route[journey.route.length - 1]}</Text>
+            <Text style={styles.mapStopText}>{routeEnd}</Text>
           </View>
           <Text style={styles.mapCaption}>Illustrative route · not to scale</Text>
         </View>
@@ -193,16 +235,63 @@ export default function TrackingScreen() {
             <View>
               <Text style={styles.tripEyebrow}>YOUR CARGO</Text>
               <Text style={styles.tripTitle}>
-                {load?.cargoLabel ?? 'Produce'} · {booking.weightKg.toLocaleString('en-IN')} kg
+                {load?.cargoLabel ?? 'Produce'} · {(booking?.weightKg ?? load?.weightKg ?? 0).toLocaleString('en-IN')} kg
               </Text>
             </View>
-            <Text style={styles.tripPrice}>₹{booking.priceEstimate.toLocaleString('en-IN')}</Text>
+            <Text style={styles.tripPrice}>
+              ₹{(booking?.priceEstimate ?? load?.budget ?? 0).toLocaleString('en-IN')}
+            </Text>
           </View>
           <View style={styles.tripDivider} />
           <Text style={styles.driverLabel}>PROVIDER</Text>
           <Text style={styles.driverValue}>
             {driver?.name ?? 'Provider'} · {vehicle?.vehicleType ?? 'Vehicle details pending'}
           </Text>
+          {activeRole === 'driver' && storedUpdate && update.progressPercent < 100 ? (
+            <Pressable
+              onPress={() =>
+                void updateTracking(update.bookingId, {
+                  progressPercent: Math.min(100, update.progressPercent + 25),
+                })
+                  .then(() => showToast('Tracking progress updated.', 'success'))
+                  .catch((e) =>
+                    showToast(
+                      e instanceof Error ? e.message : 'Update failed.',
+                      'error',
+                    ),
+                  )
+              }
+              style={{ marginTop: 10, padding: 10, borderRadius: 10, backgroundColor: colors.pale, alignItems: 'center' }}
+            >
+              <Text style={{ color: colors.green, fontWeight: '700' }}>
+                {t('tracking.advance')}
+              </Text>
+            </Pressable>
+          ) : null}
+          {activeRole === 'driver' && update.progressPercent >= 100 ? (
+            <Pressable
+              onPress={() => {
+                const promise = booking
+                  ? updateBookingStatus(booking.id, 'completed')
+                  : load
+                    ? updateLoadStatus(load.id, 'delivered')
+                    : Promise.resolve();
+                void promise
+                  .then(() => showToast('Delivery completed.', 'success'))
+                  .catch((e) =>
+                    showToast(
+                      e instanceof Error ? e.message : 'Update failed.',
+                      'error',
+                    ),
+                  );
+              }}
+              style={{ marginTop: 10, padding: 10, borderRadius: 10, backgroundColor: colors.green, alignItems: 'center' }}
+            >
+              <Text style={{ color: colors.white, fontWeight: '700' }}>
+                {t('bookings.markCompleted')}
+              </Text>
+            </Pressable>
+          ) : null}
         </View>
 
         <Text style={styles.timelineTitle}>Journey stops</Text>

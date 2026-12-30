@@ -15,14 +15,26 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import FieldfareBrand from '@/src/components/FieldfareBrand';
 import FieldfareButton from '@/src/components/FieldfareButton';
+import {
+  authenticateMobileUser,
+  registerMobileUser,
+} from '@/src/data/FieldfareDataContext';
+import { useMobileLanguage } from '@/src/i18n/LanguageContext';
 import { colors } from '@/src/theme';
 
 export default function LoginScreen() {
+  const { lang, setLang, t } = useMobileLanguage();
+  const [mode, setMode] = useState<'login' | 'register'>('login');
   const [mobile, setMobile] = useState('');
   const [otp, setOtp] = useState('');
   const [pendingOtp, setPendingOtp] = useState('');
   const [otpRequested, setOtpRequested] = useState(false);
   const [autoFill, setAutoFill] = useState(false);
+  const [isVerifying, setIsVerifying] = useState(false);
+  const [regRole, setRegRole] = useState<'farmer' | 'driver'>('farmer');
+  const [regName, setRegName] = useState('');
+  const [regRegion, setRegRegion] = useState('');
+  const [regFarm, setRegFarm] = useState('');
   const [error, setError] = useState('');
 
   function requestOtp() {
@@ -40,13 +52,54 @@ export default function LoginScreen() {
     console.info(`[Fieldfare] OTP for +91 ${mobile}: ${code}`);
   }
 
-  function verifyOtp() {
+  async function verifyOtp() {
     setError('');
     if (otp !== pendingOtp) {
       setError('That code does not match. Check the console and try again.');
       return;
     }
-    router.replace('/(tabs)/home');
+    setIsVerifying(true);
+    try {
+      await authenticateMobileUser(mobile);
+      router.replace('/(tabs)/home');
+    } catch (reason) {
+      setError(
+        reason instanceof Error
+          ? reason.message
+          : 'No registered account matches this mobile number.',
+      );
+    } finally {
+      setIsVerifying(false);
+    }
+  }
+
+  async function handleRegister() {
+    setError('');
+    if (!regName.trim() || !regRegion.trim() || mobile.length !== 10) {
+      setError('Fill name, region, and a 10-digit mobile number.');
+      return;
+    }
+    if (regRole === 'farmer' && !regFarm.trim()) {
+      setError('Enter your farm name.');
+      return;
+    }
+    setIsVerifying(true);
+    try {
+      await registerMobileUser({
+        name: regName.trim(),
+        phone: mobile,
+        role: regRole,
+        homeRegion: regRegion.trim(),
+        ...(regRole === 'farmer' ? { farmName: regFarm.trim() } : {}),
+      });
+      router.replace('/(tabs)/home');
+    } catch (reason) {
+      setError(
+        reason instanceof Error ? reason.message : 'Could not create account.',
+      );
+    } finally {
+      setIsVerifying(false);
+    }
   }
 
   function useDifferentNumber() {
@@ -64,22 +117,114 @@ export default function LoginScreen() {
         style={styles.keyboard}
       >
         <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-          <FieldfareBrand />
+          <View style={styles.topRow}>
+            <FieldfareBrand />
+            <View style={styles.langPill}>
+              <Pressable
+                onPress={() => setLang('en')}
+                style={[styles.langBtn, lang === 'en' && styles.langBtnActive]}
+              >
+                <Text style={[styles.langText, lang === 'en' && styles.langTextActive]}>EN</Text>
+              </Pressable>
+              <Pressable
+                onPress={() => setLang('ta')}
+                style={[styles.langBtn, lang === 'ta' && styles.langBtnActive]}
+              >
+                <Text style={[styles.langText, lang === 'ta' && styles.langTextActive]}>தமிழ்</Text>
+              </Pressable>
+            </View>
+          </View>
           <View style={styles.intro}>
-            <Text style={styles.eyebrow}>FARMER & PROVIDER ACCESS</Text>
+            <Text style={styles.eyebrow}>{t('login.access')}</Text>
             <Text style={styles.title}>
-              {otpRequested ? 'Verify your number' : 'Welcome to Fieldfare'}
+              {mode === 'register'
+                ? 'Create account'
+                : otpRequested
+                  ? t('login.verifyTitle')
+                  : t('login.welcome')}
             </Text>
             <Text style={styles.description}>
-              {otpRequested
-                ? `Enter the 6-digit code generated for +91 ${mobile}.`
-                : 'Sign in with your mobile number to manage loads and journeys.'}
+              {mode === 'register'
+                ? 'Register as a farmer or transport driver.'
+                : otpRequested
+                  ? t('login.verifyDesc', { phone: mobile })
+                  : t('login.welcomeDesc')}
             </Text>
           </View>
 
-          {!otpRequested ? (
+          {mode === 'register' ? (
             <View style={styles.form}>
-              <Text style={styles.label}>Mobile number</Text>
+              <View style={styles.langPill}>
+                <Pressable
+                  onPress={() => setRegRole('farmer')}
+                  style={[styles.langBtn, regRole === 'farmer' && styles.langBtnActive, { flex: 1, alignItems: 'center' }]}
+                >
+                  <Text style={[styles.langText, regRole === 'farmer' && styles.langTextActive]}>
+                    {t('login.farmer')}
+                  </Text>
+                </Pressable>
+                <Pressable
+                  onPress={() => setRegRole('driver')}
+                  style={[styles.langBtn, regRole === 'driver' && styles.langBtnActive, { flex: 1, alignItems: 'center' }]}
+                >
+                  <Text style={[styles.langText, regRole === 'driver' && styles.langTextActive]}>
+                    {t('login.driver')}
+                  </Text>
+                </Pressable>
+              </View>
+              <TextInput
+                onChangeText={setRegName}
+                placeholder="Full name"
+                placeholderTextColor={colors.muted}
+                style={styles.textField}
+                value={regName}
+              />
+              <View style={styles.phoneInput}>
+                <Text style={styles.countryCode}>+91</Text>
+                <View style={styles.countryDivider} />
+                <TextInput
+                  keyboardType="number-pad"
+                  maxLength={10}
+                  onChangeText={(value) => setMobile(value.replace(/\D/g, ''))}
+                  placeholder={t('login.mobilePlaceholder')}
+                  placeholderTextColor={colors.muted}
+                  style={styles.input}
+                  value={mobile}
+                />
+              </View>
+              <TextInput
+                onChangeText={setRegRegion}
+                placeholder="Home region"
+                placeholderTextColor={colors.muted}
+                style={styles.textField}
+                value={regRegion}
+              />
+              {regRole === 'farmer' ? (
+                <TextInput
+                  onChangeText={setRegFarm}
+                  placeholder="Farm name"
+                  placeholderTextColor={colors.muted}
+                  style={styles.textField}
+                  value={regFarm}
+                />
+              ) : null}
+              <FieldfareButton
+                label={isVerifying ? '…' : 'Create account'}
+                onPress={() => void handleRegister()}
+              />
+              <Pressable
+                onPress={() => {
+                  setError('');
+                  setMode('login');
+                }}
+                style={styles.changeNumber}
+              >
+                <Text style={styles.changeNumberText}>Already have an account? Sign in</Text>
+              </Pressable>
+            </View>
+          ) : !otpRequested ? (
+            <View style={styles.form}>
+              <Text style={styles.label}>{t('login.mobileLabel')}</Text>
               <View style={styles.phoneInput}>
                 <Text style={styles.countryCode}>+91</Text>
                 <View style={styles.countryDivider} />
@@ -89,30 +234,30 @@ export default function LoginScreen() {
                   keyboardType="number-pad"
                   maxLength={10}
                   onChangeText={(value) => setMobile(value.replace(/\D/g, ''))}
-                  placeholder="10-digit mobile number"
+                  placeholder={t('login.mobilePlaceholder')}
                   placeholderTextColor={colors.muted}
                   style={styles.input}
                   value={mobile}
                 />
               </View>
-              <FieldfareButton label="Get OTP" onPress={requestOtp} />
+              <FieldfareButton label={t('login.getOtp')} onPress={requestOtp} />
             </View>
           ) : (
             <View style={styles.form}>
-              <Text style={styles.label}>One-time password</Text>
+              <Text style={styles.label}>{t('login.otpLabel')}</Text>
               <TextInput
                 accessibilityLabel="6-digit one-time password"
                 autoComplete="one-time-code"
                 keyboardType="number-pad"
                 maxLength={6}
                 onChangeText={(value) => setOtp(value.replace(/\D/g, ''))}
-                placeholder="Enter 6-digit OTP"
+                placeholder={t('login.otpPlaceholder')}
                 placeholderTextColor={colors.muted}
                 style={styles.otpInput}
                 value={otp}
               />
               <View style={styles.autoFillRow}>
-                <Text style={styles.autoFillLabel}>Auto-fill generated OTP</Text>
+                <Text style={styles.autoFillLabel}>{t('login.autofill')}</Text>
                 <Switch
                   accessibilityLabel="Auto-fill generated OTP"
                   onValueChange={(enabled) => {
@@ -124,18 +269,37 @@ export default function LoginScreen() {
                   value={autoFill}
                 />
               </View>
-              <FieldfareButton label="Verify & continue" onPress={verifyOtp} />
+              <FieldfareButton
+                label={isVerifying ? '…' : t('login.verifyBtn')}
+                onPress={() => void verifyOtp()}
+              />
               <Pressable onPress={useDifferentNumber} style={styles.changeNumber}>
-                <Text style={styles.changeNumberText}>Use a different number</Text>
+                <Text style={styles.changeNumberText}>{t('login.differentNum')}</Text>
               </Pressable>
             </View>
           )}
 
           {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
-          <Text style={styles.note}>
-            Prototype sign-in only. No SMS is sent. The OTP is printed in the
-            development console.
-          </Text>
+          {mode === 'login' && !otpRequested ? (
+            <View style={styles.quickRoleRow}>
+              <Pressable onPress={() => setMobile('9876543210')}>
+                <Text style={styles.quickRoleText}>{t('login.farmer')}</Text>
+              </Pressable>
+              <Text style={styles.quickRoleDot}>·</Text>
+              <Pressable onPress={() => setMobile('9876510384')}>
+                <Text style={styles.quickRoleText}>{t('login.driver')}</Text>
+              </Pressable>
+              <Text style={styles.quickRoleDot}>·</Text>
+              <Pressable
+                onPress={() => {
+                  setError('');
+                  setMode('register');
+                }}
+              >
+                <Text style={styles.quickRoleText}>Create account</Text>
+              </Pressable>
+            </View>
+          ) : null}
         </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>
@@ -277,5 +441,59 @@ const styles = StyleSheet.create({
     fontSize: 12,
     lineHeight: 18,
     textAlign: 'center',
+  },
+  topRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  langPill: {
+    flexDirection: 'row',
+    padding: 3,
+    backgroundColor: colors.white,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: colors.line,
+    gap: 2,
+  },
+  langBtn: {
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 7,
+  },
+  langBtnActive: {
+    backgroundColor: colors.green,
+  },
+  langText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: colors.muted,
+  },
+  langTextActive: {
+    color: colors.white,
+  },
+  quickRoleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    marginTop: 22,
+  },
+  quickRoleText: {
+    color: colors.green,
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  quickRoleDot: {
+    color: colors.muted,
+  },
+  textField: {
+    height: 48,
+    paddingHorizontal: 14,
+    backgroundColor: '#fcfcfa',
+    borderColor: colors.line,
+    borderRadius: 12,
+    borderWidth: 1,
+    color: colors.ink,
+    fontSize: 15,
   },
 });

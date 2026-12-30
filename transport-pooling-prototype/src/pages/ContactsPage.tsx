@@ -43,8 +43,9 @@ export default function ContactsPage() {
   });
 
   const requestedUserId = searchParams.get("user");
-  const selectedUser =
-    otherUsers.find((user) => user.id === requestedUserId) ?? filteredUsers[0];
+  const selectedUser = requestedUserId
+    ? otherUsers.find((user) => user.id === requestedUserId) ?? null
+    : null;
 
   const threadMessages = selectedUser
     ? messages.filter(
@@ -90,7 +91,87 @@ export default function ContactsPage() {
         </div>
       </div>
 
-      <div className="contacts-layout">
+      {selectedUser ? (
+        <section className="panel contacts-chat" aria-label="Direct messages">
+          <header className="chat-header">
+            <div className="chat-header-user">
+              <button
+                className="button button--quiet"
+                onClick={() => setSearchParams({})}
+                type="button"
+              >
+                ← Back
+              </button>
+              <span className="account-avatar" aria-hidden="true">
+                {selectedUser.photoUrl ? (
+                  <img
+                    className="avatar-img"
+                    src={selectedUser.photoUrl}
+                    alt={selectedUser.name}
+                  />
+                ) : (
+                  getInitials(selectedUser.name)
+                )}
+              </span>
+              <div>
+                <h2>{selectedUser.name}</h2>
+                <span>
+                  {selectedUser.role} · {selectedUser.phone} ·{" "}
+                  {selectedUser.homeRegion}
+                </span>
+              </div>
+            </div>
+            <a
+              className="button button--quiet"
+              href={toTelHref(selectedUser.phone)}
+            >
+              {t("action.call")} {selectedUser.phone}
+            </a>
+          </header>
+
+          <div className="chat-messages" ref={listRef}>
+            {threadMessages.length === 0 ? (
+              <p className="chat-empty">
+                No messages with {selectedUser.name} yet. Start the conversation
+                below.
+              </p>
+            ) : (
+              threadMessages.map((msg) => {
+                const isMine = msg.senderId === activeUserId;
+                return (
+                  <article
+                    className={`chat-bubble ${isMine ? "chat-bubble--mine" : "chat-bubble--theirs"}`}
+                    key={msg.id}
+                  >
+                    <p>{msg.text}</p>
+                    <span>{formatTime(msg.createdAt)}</span>
+                  </article>
+                );
+              })
+            )}
+          </div>
+
+          <form className="chat-form" onSubmit={handleSend}>
+            <label className="sr-only" htmlFor="chat-input">
+              Message {selectedUser.name}
+            </label>
+            <input
+              id="chat-input"
+              placeholder={`Message ${selectedUser.name}...`}
+              value={draft}
+              onChange={(event) => setDraft(event.target.value)}
+              autoComplete="off"
+            />
+            <button
+              className="button"
+              type="submit"
+              disabled={isSending || !draft.trim()}
+            >
+              {isSending ? "…" : t("action.send")}
+            </button>
+          </form>
+        </section>
+      ) : (
         <section className="panel contacts-directory" aria-label="User directory">
           <div className="panel-heading">
             <div>
@@ -113,11 +194,19 @@ export default function ContactsPage() {
 
           <div className="contacts-list">
             {filteredUsers.map((user) => {
-              const isSelected = selectedUser?.id === user.id;
+              const userMsgs = messages.filter(
+                (msg) =>
+                  (msg.senderId === activeUserId &&
+                    msg.recipientId === user.id) ||
+                  (msg.senderId === user.id && msg.recipientId === activeUserId),
+              );
+              const lastMsg = userMsgs[userMsgs.length - 1];
               return (
                 <article
-                  className={`contact-card${isSelected ? " contact-card--active" : ""}`}
+                  className="contact-card"
                   key={user.id}
+                  onClick={() => setSearchParams({ user: user.id })}
+                  style={{ cursor: "pointer" }}
                 >
                   <div className="contact-card-top">
                     <span className="account-avatar" aria-hidden="true">
@@ -134,27 +223,35 @@ export default function ContactsPage() {
                     <div className="contact-card-info">
                       <div className="contact-card-name">
                         <strong>{user.name}</strong>
-                        <StatusPill status={user.role === "driver" ? "active" : "open"} />
+                        <StatusPill
+                          status={user.role === "driver" ? "active" : "open"}
+                        />
                       </div>
                       <span className="table-subtext">
-                        {user.phone} · {user.homeRegion}
+                        {lastMsg
+                          ? lastMsg.text
+                          : `${user.phone} · ${user.homeRegion}`}
                       </span>
                     </div>
-                  </div>
-                  <div className="role-action-row">
-                    <a
-                      className="button button--quiet"
-                      href={toTelHref(user.phone)}
+                    <div
+                      className="role-action-row"
+                      style={{ marginTop: 0 }}
+                      onClick={(e) => e.stopPropagation()}
                     >
-                      {t("action.call")}
-                    </a>
-                    <button
-                      className={`button${isSelected ? "" : " button--quiet"}`}
-                      type="button"
-                      onClick={() => setSearchParams({ user: user.id })}
-                    >
-                      {t("action.message")}
-                    </button>
+                      <a
+                        className="button button--quiet"
+                        href={toTelHref(user.phone)}
+                      >
+                        {t("action.call")}
+                      </a>
+                      <button
+                        className="button"
+                        type="button"
+                        onClick={() => setSearchParams({ user: user.id })}
+                      >
+                        {t("action.message")}
+                      </button>
+                    </div>
                   </div>
                 </article>
               );
@@ -164,86 +261,7 @@ export default function ContactsPage() {
             )}
           </div>
         </section>
-
-        <section className="panel contacts-chat" aria-label="Direct messages">
-          {selectedUser ? (
-            <>
-              <header className="chat-header">
-                <div className="chat-header-user">
-                  <span className="account-avatar" aria-hidden="true">
-                    {selectedUser.photoUrl ? (
-                      <img
-                        className="avatar-img"
-                        src={selectedUser.photoUrl}
-                        alt={selectedUser.name}
-                      />
-                    ) : (
-                      getInitials(selectedUser.name)
-                    )}
-                  </span>
-                  <div>
-                    <h2>{selectedUser.name}</h2>
-                    <span>
-                      {selectedUser.role} · {selectedUser.phone} ·{" "}
-                      {selectedUser.homeRegion}
-                    </span>
-                  </div>
-                </div>
-                <a
-                  className="button button--quiet"
-                  href={toTelHref(selectedUser.phone)}
-                >
-                  Call {selectedUser.phone}
-                </a>
-              </header>
-
-              <div className="chat-messages" ref={listRef}>
-                {threadMessages.length === 0 ? (
-                  <p className="chat-empty">
-                    No messages with {selectedUser.name} yet. Start the
-                    conversation below.
-                  </p>
-                ) : (
-                  threadMessages.map((msg) => {
-                    const isMine = msg.senderId === activeUserId;
-                    return (
-                      <article
-                        className={`chat-bubble ${isMine ? "chat-bubble--mine" : "chat-bubble--theirs"}`}
-                        key={msg.id}
-                      >
-                        <p>{msg.text}</p>
-                        <span>{formatTime(msg.createdAt)}</span>
-                      </article>
-                    );
-                  })
-                )}
-              </div>
-
-              <form className="chat-form" onSubmit={handleSend}>
-                <label className="sr-only" htmlFor="chat-input">
-                  Message {selectedUser.name}
-                </label>
-                <input
-                  id="chat-input"
-                  placeholder={`Message ${selectedUser.name}...`}
-                  value={draft}
-                  onChange={(event) => setDraft(event.target.value)}
-                  autoComplete="off"
-                />
-                <button
-                  className="button"
-                  type="submit"
-                  disabled={isSending || !draft.trim()}
-                >
-                  {isSending ? "…" : t("action.send")}
-                </button>
-              </form>
-            </>
-          ) : (
-            <p className="muted-copy">Select a user to call or message.</p>
-          )}
-        </section>
-      </div>
+      )}
     </div>
   );
 }

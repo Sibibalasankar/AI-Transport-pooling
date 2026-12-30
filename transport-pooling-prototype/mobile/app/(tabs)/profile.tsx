@@ -1,134 +1,197 @@
 import { router } from 'expo-router';
 import { useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import FieldfareBrand from '@/src/components/FieldfareBrand';
 import FieldfareButton from '@/src/components/FieldfareButton';
 import { useFieldfareData } from '@/src/data/FieldfareDataContext';
+import { useMobileLanguage } from '@/src/i18n/LanguageContext';
 import { colors } from '@/src/theme';
 
 export default function ProfileScreen() {
-  const { data, updateProfile } = useFieldfareData();
+  const {
+    data,
+    activeRole,
+    activeDriver,
+    updateProfile,
+    updateDriverProfile,
+    logout,
+    showToast,
+  } = useFieldfareData();
+  const { lang, setLang, t } = useMobileLanguage();
   const farmer = data.currentFarmer;
+  const activeUser = activeRole === 'driver' && activeDriver ? activeDriver : farmer;
+
   const [isEditing, setIsEditing] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
-  const [error, setError] = useState('');
-  const [name, setName] = useState(farmer.name);
+  const [name, setName] = useState(activeUser.name);
   const [farmName, setFarmName] = useState(farmer.farmName);
-  const [phone, setPhone] = useState(farmer.phone);
-  const [homeRegion, setHomeRegion] = useState(farmer.homeRegion);
-  const initials = farmer.name
+  const [phone, setPhone] = useState(activeUser.phone);
+  const [homeRegion, setHomeRegion] = useState(activeUser.homeRegion);
+
+  const initials = activeUser.name
     .split(' ')
+    .filter(Boolean)
     .map((part) => part[0])
-    .join('');
+    .join('')
+    .slice(0, 2)
+    .toUpperCase();
 
   function openEditor() {
-    setName(farmer.name);
+    setName(activeUser.name);
     setFarmName(farmer.farmName);
-    setPhone(farmer.phone);
-    setHomeRegion(farmer.homeRegion);
-    setError('');
+    setPhone(activeUser.phone);
+    setHomeRegion(activeUser.homeRegion);
     setIsEditing(true);
   }
 
   async function saveProfile() {
     if (isSaving) return;
     setIsSaving(true);
-    setError('');
     try {
-      await updateProfile({
-        name: name.trim(),
-        farmName: farmName.trim(),
-        phone: phone.trim(),
-        homeRegion: homeRegion.trim(),
-      });
+      if (activeRole === 'driver' && activeDriver) {
+        await updateDriverProfile(activeDriver.id, {
+          name: name.trim(),
+          phone: phone.trim(),
+          homeRegion: homeRegion.trim(),
+        });
+      } else {
+        await updateProfile({
+          name: name.trim(),
+          farmName: farmName.trim(),
+          phone: phone.trim(),
+          homeRegion: homeRegion.trim(),
+        });
+      }
       setIsEditing(false);
+      showToast('Profile updated.', 'success');
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'Could not update your profile.');
+      showToast(
+        reason instanceof Error ? reason.message : 'Could not update profile.',
+        'error',
+      );
     } finally {
       setIsSaving(false);
     }
   }
 
+  const driverVehicles = activeDriver
+    ? data.vehicles.filter((v) => v.ownerId === activeDriver.id)
+    : [];
+
   return (
     <SafeAreaView style={styles.safeArea} edges={['top']}>
       <ScrollView contentContainerStyle={styles.content}>
-        <FieldfareBrand />
-        <Text style={styles.title}>Your profile</Text>
-        <Text style={styles.subtitle}>Farmer account</Text>
+        <View style={styles.topRow}>
+          <FieldfareBrand />
+          <View style={styles.langPill}>
+            <Pressable
+              onPress={() => setLang('en')}
+              style={[styles.langBtn, lang === 'en' && styles.langBtnActive]}
+            >
+              <Text style={[styles.langText, lang === 'en' && styles.langTextActive]}>EN</Text>
+            </Pressable>
+            <Pressable
+              onPress={() => setLang('ta')}
+              style={[styles.langBtn, lang === 'ta' && styles.langBtnActive]}
+            >
+              <Text style={[styles.langText, lang === 'ta' && styles.langTextActive]}>தமிழ்</Text>
+            </Pressable>
+          </View>
+        </View>
+
+        <Text style={styles.title}>
+          {activeRole === 'driver' ? t('profile.driverTitle') : t('profile.farmerTitle')}
+        </Text>
 
         <View style={styles.profileCard}>
           <View style={styles.avatar}>
             <Text style={styles.avatarText}>{initials}</Text>
           </View>
-          <Text style={styles.name}>{farmer.name}</Text>
-          <Text style={styles.farm}>{farmer.farmName}</Text>
-          <Text style={styles.location}>{farmer.homeRegion}, Tamil Nadu</Text>
+          <Text style={styles.name}>{activeUser.name}</Text>
+          <Text style={styles.farm}>
+            {activeRole === 'driver'
+              ? `${driverVehicles.length} vehicle(s)`
+              : farmer.farmName}
+          </Text>
+          <Text style={styles.location}>{activeUser.homeRegion}</Text>
         </View>
 
         <View style={styles.detailsCard}>
-          <Detail label="Mobile number" value={farmer.phone} />
-          <Detail label="Account type" value={farmer.role} />
-          <Detail label="Verification" value={farmer.verified ? 'Verified' : 'Not verified'} />
+          <Detail label={t('login.mobileLabel')} value={activeUser.phone} />
+          <Detail label="Role" value={activeRole === 'driver' ? t('login.driver') : t('login.farmer')} />
+          <Detail
+            label="Verification"
+            value={activeUser.verified ? t('status.verified') : t('status.unverified')}
+          />
         </View>
 
-        {isEditing ? (
-          <View style={styles.editorCard}>
-            <Text style={styles.editorTitle}>Edit profile details</Text>
-            <ProfileField label="Full name" onChangeText={setName} value={name} />
-            <ProfileField label="Farm name" onChangeText={setFarmName} value={farmName} />
-            <ProfileField
-              label="Home region"
-              onChangeText={setHomeRegion}
-              value={homeRegion}
-            />
-            <ProfileField
-              keyboardType="phone-pad"
-              label="Mobile number"
-              onChangeText={setPhone}
-              value={phone}
-            />
-            {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
-            <View style={styles.editorActions}>
-              <Pressable
-                accessibilityRole="button"
-                disabled={isSaving}
-                onPress={() => setIsEditing(false)}
-                style={styles.cancelButton}
-              >
-                <Text style={styles.cancelText}>Cancel</Text>
-              </Pressable>
-              <Pressable
-                accessibilityRole="button"
-                disabled={isSaving}
-                onPress={() => void saveProfile()}
-                style={styles.saveButton}
-              >
-                <Text style={styles.saveText}>
-                  {isSaving ? 'Saving…' : 'Save profile'}
-                </Text>
-              </Pressable>
+        <View style={styles.actionStack}>
+          <FieldfareButton label={t('profile.edit')} onPress={openEditor} />
+          <Pressable
+            onPress={() => {
+              logout();
+              router.replace('/login');
+            }}
+            style={styles.signOutBtn}
+          >
+            <Text style={styles.signOutText}>{t('topbar.signOut')}</Text>
+          </Pressable>
+        </View>
+
+        <Modal
+          animationType="slide"
+          transparent
+          visible={isEditing}
+          onRequestClose={() => setIsEditing(false)}
+        >
+          <View style={styles.modalBackdrop}>
+            <View style={styles.editorCard}>
+              <Text style={styles.editorTitle}>{t('profile.edit')}</Text>
+              <ProfileField label="Full name" onChangeText={setName} value={name} />
+              {activeRole === 'farmer' ? (
+                <ProfileField label="Farm name" onChangeText={setFarmName} value={farmName} />
+              ) : null}
+              <ProfileField
+                label="Home region"
+                onChangeText={setHomeRegion}
+                value={homeRegion}
+              />
+              <ProfileField
+                keyboardType="phone-pad"
+                label={t('login.mobileLabel')}
+                onChangeText={setPhone}
+                value={phone}
+              />
+              <View style={styles.editorActions}>
+                <Pressable
+                  onPress={() => setIsEditing(false)}
+                  style={styles.cancelBtn}
+                >
+                  <Text style={styles.cancelText}>{t('action.cancel')}</Text>
+                </Pressable>
+                <View style={styles.saveWrap}>
+                  <FieldfareButton
+                    label={isSaving ? '…' : t('action.save')}
+                    onPress={() => void saveProfile()}
+                  />
+                </View>
+              </View>
             </View>
           </View>
-        ) : (
-          <FieldfareButton
-            label="Edit profile"
-            onPress={openEditor}
-            variant="secondary"
-          />
-        )}
-
-        <FieldfareButton
-          label="Sign out"
-          onPress={() => router.replace('/')}
-          variant="secondary"
-        />
-        <Text style={styles.note}>
-          Profile information is loaded from the shared Fieldfare database.
-        </Text>
+        </Modal>
       </ScrollView>
     </SafeAreaView>
+  );
+}
+
+function Detail({ label, value }: { label: string; value: string }) {
+  return (
+    <View style={styles.detailRow}>
+      <Text style={styles.detailLabel}>{label}</Text>
+      <Text style={styles.detailValue}>{value}</Text>
+    </View>
   );
 }
 
@@ -147,184 +210,110 @@ function ProfileField({
     <View style={styles.field}>
       <Text style={styles.fieldLabel}>{label}</Text>
       <TextInput
-        accessibilityLabel={label}
-        keyboardType={keyboardType ?? 'default'}
-        maxLength={100}
+        keyboardType={keyboardType}
         onChangeText={onChangeText}
-        style={styles.input}
+        style={styles.fieldInput}
         value={value}
       />
     </View>
   );
 }
 
-function Detail({ label, value }: { label: string; value: string }) {
-  return (
-    <View style={styles.detailRow}>
-      <Text style={styles.detailLabel}>{label}</Text>
-      <Text style={styles.detailValue}>{value}</Text>
-    </View>
-  );
-}
-
 const styles = StyleSheet.create({
-  safeArea: {
-    flex: 1,
-    backgroundColor: colors.background,
+  safeArea: { flex: 1, backgroundColor: colors.background },
+  content: { padding: 20, paddingBottom: 90, gap: 14 },
+  topRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  langPill: {
+    flexDirection: 'row',
+    padding: 3,
+    backgroundColor: colors.white,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: colors.line,
+    gap: 2,
   },
-  content: {
-    paddingHorizontal: 20,
-    paddingTop: 20,
-    paddingBottom: 32,
-  },
-  title: {
-    marginTop: 28,
-    color: colors.ink,
-    fontSize: 29,
-    fontWeight: '800',
-  },
-  subtitle: {
-    marginTop: 6,
-    color: colors.muted,
-    fontSize: 13,
-  },
+  langBtn: { paddingHorizontal: 10, paddingVertical: 5, borderRadius: 7 },
+  langBtnActive: { backgroundColor: colors.green },
+  langText: { fontSize: 12, fontWeight: '700', color: colors.muted },
+  langTextActive: { color: colors.white },
+  title: { fontSize: 26, fontWeight: '800', color: colors.ink },
   profileCard: {
     alignItems: 'center',
-    marginTop: 24,
-    padding: 24,
-    backgroundColor: colors.white,
-    borderColor: colors.line,
+    padding: 22,
+    backgroundColor: colors.pale,
     borderRadius: 18,
     borderWidth: 1,
+    borderColor: '#d9e5d5',
   },
   avatar: {
-    width: 72,
-    height: 72,
+    width: 68,
+    height: 68,
+    borderRadius: 34,
+    backgroundColor: colors.green,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: colors.pale,
-    borderRadius: 36,
+    marginBottom: 10,
   },
-  avatarText: {
-    color: colors.green,
-    fontSize: 20,
-    fontWeight: '800',
-  },
-  name: {
-    marginTop: 14,
-    color: colors.ink,
-    fontSize: 20,
-    fontWeight: '800',
-  },
-  farm: {
-    marginTop: 5,
-    color: colors.green,
-    fontSize: 14,
-    fontWeight: '700',
-  },
-  location: {
-    marginTop: 5,
-    color: colors.muted,
-    fontSize: 13,
-  },
+  avatarText: { color: colors.white, fontSize: 22, fontWeight: '800' },
+  name: { fontSize: 20, fontWeight: '800', color: colors.ink },
+  farm: { marginTop: 4, fontSize: 13, color: colors.muted, fontWeight: '600' },
+  location: { marginTop: 2, fontSize: 12, color: colors.muted },
   detailsCard: {
-    marginTop: 16,
-    marginBottom: 18,
-    paddingHorizontal: 16,
-    backgroundColor: colors.white,
-    borderColor: colors.line,
-    borderRadius: 16,
-    borderWidth: 1,
-  },
-  editorCard: {
-    gap: 12,
-    marginBottom: 18,
     padding: 16,
     backgroundColor: colors.white,
-    borderColor: colors.line,
     borderRadius: 16,
     borderWidth: 1,
+    borderColor: colors.line,
+    gap: 12,
   },
-  editorTitle: {
-    color: colors.ink,
-    fontSize: 16,
-    fontWeight: '800',
+  detailRow: { flexDirection: 'row', justifyContent: 'space-between' },
+  detailLabel: { fontSize: 13, color: colors.muted },
+  detailValue: { fontSize: 13, fontWeight: '700', color: colors.ink },
+  actionStack: { gap: 10 },
+  signOutBtn: {
+    height: 46,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#ead3cd',
+    backgroundColor: '#fdf1ee',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  field: {
-    gap: 6,
+  signOutText: { color: '#a94e3b', fontWeight: '700', fontSize: 14 },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.35)',
+    justifyContent: 'center',
+    padding: 20,
   },
-  fieldLabel: {
-    color: colors.ink,
-    fontSize: 12,
-    fontWeight: '700',
+  editorCard: {
+    padding: 18,
+    backgroundColor: colors.white,
+    borderRadius: 18,
+    gap: 12,
   },
-  input: {
-    minHeight: 46,
+  editorTitle: { fontSize: 18, fontWeight: '800', color: colors.ink },
+  field: { gap: 4 },
+  fieldLabel: { fontSize: 12, fontWeight: '700', color: colors.muted },
+  fieldInput: {
+    height: 42,
     paddingHorizontal: 12,
-    color: colors.ink,
     backgroundColor: '#fcfcfa',
     borderColor: colors.line,
+    borderWidth: 1,
+    borderRadius: 10,
+    color: colors.ink,
+  },
+  editorActions: { flexDirection: 'row', gap: 10, marginTop: 6 },
+  cancelBtn: {
+    flex: 1,
+    height: 44,
     borderRadius: 10,
     borderWidth: 1,
-    fontSize: 14,
-  },
-  editorActions: {
-    flexDirection: 'row',
-    justifyContent: 'flex-end',
-    gap: 10,
-    marginTop: 4,
-  },
-  cancelButton: {
-    minHeight: 42,
-    justifyContent: 'center',
-    paddingHorizontal: 14,
-    backgroundColor: colors.pale,
-    borderRadius: 10,
-  },
-  cancelText: {
-    color: colors.green,
-    fontSize: 12,
-    fontWeight: '700',
-  },
-  saveButton: {
-    minHeight: 42,
-    justifyContent: 'center',
-    paddingHorizontal: 16,
-    backgroundColor: colors.green,
-    borderRadius: 10,
-  },
-  saveText: {
-    color: colors.white,
-    fontSize: 12,
-    fontWeight: '700',
-  },
-  error: {
-    color: '#ad3a32',
-    fontSize: 12,
-    lineHeight: 18,
-  },
-  detailRow: {
-    minHeight: 56,
-    flexDirection: 'row',
+    borderColor: colors.line,
     alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 10,
-    borderBottomColor: colors.line,
-    borderBottomWidth: 1,
+    justifyContent: 'center',
   },
-  detailLabel: {
-    color: colors.muted,
-    fontSize: 12,
-  },
-  detailValue: {
-    color: colors.ink,
-    fontSize: 12,
-    fontWeight: '700',
-  },
-  note: {
-    marginTop: 15,
-    color: colors.muted,
-    fontSize: 11,
-    textAlign: 'center',
-  },
+  cancelText: { fontWeight: '700', color: colors.muted },
+  saveWrap: { flex: 1 },
 });
