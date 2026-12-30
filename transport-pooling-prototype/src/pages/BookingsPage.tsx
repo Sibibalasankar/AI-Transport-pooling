@@ -1,28 +1,73 @@
+import { useState } from "react";
 import { Link } from "react-router-dom";
 import StatusPill from "../components/StatusPill";
 import { usePrototypeData } from "../data/PrototypeDataContext";
+import type { BookingStatus } from "../models";
 import { formatDateTime, formatMoney } from "../utils/format";
 
 export default function BookingsPage() {
-  const { bookings, journeys, loadRequests, users } = usePrototypeData();
+  const {
+    activeRole,
+    activeDriver,
+    bookings,
+    journeys,
+    loadRequests,
+    users,
+    updateBookingStatus,
+  } = usePrototypeData();
+  const [notice, setNotice] = useState("");
+
+  const visibleBookings =
+    activeRole === "driver" && activeDriver
+      ? bookings.filter((booking) => {
+          const journey = journeys.find((item) => item.id === booking.journeyId);
+          return !journey || journey.driverId === activeDriver.id;
+        })
+      : bookings;
+
+  async function handleStatusUpdate(bookingId: string, status: BookingStatus) {
+    try {
+      await updateBookingStatus(bookingId, status);
+      setNotice(`Booking updated to ${status.replace("_", " ")}.`);
+    } catch (error) {
+      setNotice(
+        error instanceof Error ? error.message : "Could not update booking.",
+      );
+    }
+  }
 
   return (
     <div className="page">
       <div className="page-header">
         <div>
-          <p className="eyebrow">Trip coordination</p>
-          <h1>Bookings &amp; trips</h1>
+          <p className="eyebrow">
+            {activeRole === "driver" ? "Driver pickups" : "Trip coordination"}
+          </p>
+          <h1>
+            {activeRole === "driver"
+              ? "Pickup requests & trips"
+              : "Bookings & trips"}
+          </h1>
           <p className="intro-copy">
-            Review space requests and follow the status of your transport.
+            {activeRole === "driver"
+              ? "Review farmer space requests for your routes and update trip progress."
+              : "Review space requests and follow the status of your transport."}
           </p>
         </div>
       </div>
+      {notice && (
+        <p className="inline-notice" role="status">
+          {notice}
+        </p>
+      )}
       <div className="section-title-row">
-        <h2>Your bookings</h2>
-        <span className="results-count">{bookings.length} total</span>
+        <h2>
+          {activeRole === "driver" ? "Route pickup requests" : "Your bookings"}
+        </h2>
+        <span className="results-count">{visibleBookings.length} total</span>
       </div>
       <div className="booking-list">
-        {bookings.map((booking) => {
+        {visibleBookings.map((booking) => {
           const journey = journeys.find(
             (item) => item.id === booking.journeyId,
           );
@@ -73,13 +118,61 @@ export default function BookingsPage() {
                   </span>
                 )}
               </div>
-              {booking.status === "in_transit" && (
+              {activeRole === "farmer" && booking.status === "in_transit" && (
                 <Link
                   className="button button--quiet booking-track-link"
                   to={`/tracking/${booking.id}`}
                 >
                   Track trip
                 </Link>
+              )}
+              {activeRole === "driver" && (
+                <div className="role-action-row">
+                  {booking.status === "requested" && (
+                    <>
+                      <button
+                        className="button"
+                        type="button"
+                        onClick={() =>
+                          void handleStatusUpdate(booking.id, "accepted")
+                        }
+                      >
+                        Accept request
+                      </button>
+                      <button
+                        className="button button--quiet"
+                        type="button"
+                        onClick={() =>
+                          void handleStatusUpdate(booking.id, "cancelled")
+                        }
+                      >
+                        Decline
+                      </button>
+                    </>
+                  )}
+                  {booking.status === "accepted" && (
+                    <button
+                      className="button"
+                      type="button"
+                      onClick={() =>
+                        void handleStatusUpdate(booking.id, "in_transit")
+                      }
+                    >
+                      Start transit
+                    </button>
+                  )}
+                  {booking.status === "in_transit" && (
+                    <button
+                      className="button"
+                      type="button"
+                      onClick={() =>
+                        void handleStatusUpdate(booking.id, "completed")
+                      }
+                    >
+                      Mark completed
+                    </button>
+                  )}
+                </div>
               )}
             </article>
           );

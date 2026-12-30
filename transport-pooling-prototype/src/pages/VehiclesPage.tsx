@@ -4,9 +4,14 @@ import type { CargoCategory } from "../models";
 import StatusPill from "../components/StatusPill";
 
 export default function VehiclesPage() {
-  const { vehicles, users, addVehicle } = usePrototypeData();
+  const { activeRole, activeDriver, vehicles, users, addVehicle } =
+    usePrototypeData();
   const [showForm, setShowForm] = useState(false);
   const [notice, setNotice] = useState("");
+  const visibleVehicles =
+    activeRole === "driver" && activeDriver
+      ? vehicles.filter((vehicle) => vehicle.ownerId === activeDriver.id)
+      : vehicles;
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -41,20 +46,27 @@ export default function VehiclesPage() {
     <div className="page">
       <div className="page-header">
         <div>
-          <p className="eyebrow">Fleet management</p>
-          <h1>Vehicles</h1>
+          <p className="eyebrow">
+            {activeRole === "driver" ? "My fleet" : "Available transport"}
+          </p>
+          <h1>
+            {activeRole === "driver" ? "My vehicles" : "Available vehicles"}
+          </h1>
           <p className="intro-copy">
-            Review vehicle types, payload limits, cargo suitability, and
-            verification state.
+            {activeRole === "driver"
+              ? "Manage your registered vehicles, payload limits, and cargo suitability."
+              : "Review registered vehicles, payload limits, and cargo suitability."}
           </p>
         </div>
-        <button
-          className="button"
-          type="button"
-          onClick={() => setShowForm((value) => !value)}
-        >
-          {showForm ? "Close form" : "Add a vehicle"}
-        </button>
+        {activeRole === "driver" && (
+          <button
+            className="button"
+            type="button"
+            onClick={() => setShowForm((value) => !value)}
+          >
+            {showForm ? "Close form" : "Add a vehicle"}
+          </button>
+        )}
       </div>
 
       {notice && (
@@ -136,7 +148,7 @@ export default function VehiclesPage() {
       )}
 
       <div className="vehicle-grid">
-        {vehicles.map((vehicle) => {
+        {visibleVehicles.map((vehicle) => {
           const owner = users.find((user) => user.id === vehicle.ownerId);
 
           return (

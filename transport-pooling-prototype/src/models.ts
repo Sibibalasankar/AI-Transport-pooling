@@ -99,3 +99,22 @@ export interface Vehicle {
   verified: boolean;
   status: "active" | "maintenance" | "inactive";
 }
+
+export interface CargoVolumeStat {
+  category: CargoCategory;
+  weightKg: number;
+}
+
+export interface BookingStatusStat {
+  status: BookingStatus;
+  count: number;
+}
+
+export interface DashboardAnalytics {
+  openLoadsCount: number;
+  activeTripsCount: number;
+  availableCapacityKg: number;
+  totalBookingsCount: number;
+  cargoVolumes: CargoVolumeStat[];
+  bookingStatusCounts: BookingStatusStat[];
+}

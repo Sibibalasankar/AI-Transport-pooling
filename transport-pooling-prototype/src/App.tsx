@@ -6,7 +6,6 @@ import {
   Route,
   Routes,
 } from "react-router-dom";
-import { useAuth } from "./auth/AuthContext";
 import { usePrototypeData } from "./data/PrototypeDataContext";
 import PageLoading from "./components/PageLoading";
 import AssistantChat from "./components/AssistantChat";
@@ -14,8 +13,6 @@ import AssistantChat from "./components/AssistantChat";
 const BookingsPage = lazy(() => import("./pages/BookingsPage"));
 const DashboardPage = lazy(() => import("./pages/DashboardPage"));
 const FindTransportPage = lazy(() => import("./pages/FindTransportPage"));
-const LandingPage = lazy(() => import("./pages/LandingPage"));
-const LoginPage = lazy(() => import("./pages/LoginPage"));
 const LoadsPage = lazy(() => import("./pages/LoadsPage"));
 const ProfilePage = lazy(() => import("./pages/ProfilePage"));
 const ProviderJourneysPage = lazy(
@@ -24,14 +21,22 @@ const ProviderJourneysPage = lazy(
 const TrackingPage = lazy(() => import("./pages/TrackingPage"));
 const VehiclesPage = lazy(() => import("./pages/VehiclesPage"));
 
-const navigation = [
+const farmerNavigation = [
   { to: "/", label: "Overview", icon: "⌂", end: true },
-  { to: "/find-transport", label: "Find transport", icon: "⌕" },
-  { to: "/loads", label: "My loads", icon: "▤" },
+  { to: "/find-transport", label: "Available transport", icon: "⌕" },
+  { to: "/loads", label: "My products", icon: "▤" },
   { to: "/bookings", label: "Bookings & trips", icon: "↗" },
-  { to: "/tracking", label: "Live tracking", icon: "⌖" },
-  { to: "/provider/journeys", label: "Provider journeys", icon: "⇄" },
-  { to: "/vehicles", label: "Vehicles", icon: "▰" },
+  { to: "/tracking", label: "Goods tracking", icon: "⌖" },
+  { to: "/vehicles", label: "Available vehicles", icon: "▰" },
+  { to: "/profile", label: "Profile", icon: "◉" },
+];
+
+const driverNavigation = [
+  { to: "/", label: "Overview", icon: "⌂", end: true },
+  { to: "/loads", label: "Products to pick", icon: "▤" },
+  { to: "/provider/journeys", label: "My routes & space", icon: "⇄" },
+  { to: "/bookings", label: "Pickup requests", icon: "↗" },
+  { to: "/vehicles", label: "My vehicles", icon: "▰" },
   { to: "/profile", label: "Profile", icon: "◉" },
 ];
 
@@ -57,9 +62,22 @@ function BrandMark() {
   );
 }
 
+function getInitials(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return "F";
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+}
+
 function AppLayout() {
-  const { currentFarmer } = usePrototypeData();
-  const { logout } = useAuth();
+  const { currentFarmer, activeDriver, activeRole, setActiveRole } =
+    usePrototypeData();
+  const activeName =
+    activeRole === "farmer"
+      ? currentFarmer.name
+      : (activeDriver?.name ?? "Driver");
+  const navigation =
+    activeRole === "farmer" ? farmerNavigation : driverNavigation;
 
   return (
     <>
@@ -69,14 +87,26 @@ function AppLayout() {
           Fieldfare
         </NavLink>
         <div className="topbar-account">
-          <span className="account-role">Farmer workspace</span>
+          <div className="role-switcher" role="group" aria-label="Workspace role">
+            <button
+              type="button"
+              className={`role-switch-btn${activeRole === "farmer" ? " role-switch-btn--active" : ""}`}
+              onClick={() => setActiveRole("farmer")}
+            >
+              Farmer
+            </button>
+            <button
+              type="button"
+              className={`role-switch-btn${activeRole === "driver" ? " role-switch-btn--active" : ""}`}
+              onClick={() => setActiveRole("driver")}
+            >
+              Driver
+            </button>
+          </div>
           <span className="account-avatar" aria-hidden="true">
-            HS
+            {getInitials(activeName)}
           </span>
-          <span className="account-name">{currentFarmer.name}</span>
-          <button className="text-button sign-out-button" type="button" onClick={logout}>
-            Sign out
-          </button>
+          <span className="account-name">{activeName}</span>
         </div>
       </header>
 
@@ -134,7 +164,7 @@ function AppLayout() {
         </main>
       </div>
       <footer className="app-footer">
-        Prototype only · Sample transport, account, and price data
+        Fieldfare · Connected to MongoDB
       </footer>
       <AssistantChat />
     </>
@@ -142,27 +172,11 @@ function AppLayout() {
 }
 
 function AppRouter() {
-  const { isAuthenticated } = useAuth();
-
   return (
     <Suspense fallback={<PageLoading label="Preparing Fieldfare" />}>
       <Routes>
-        <Route
-          path="/"
-          element={isAuthenticated ? <AppLayout /> : <LandingPage />}
-        />
-        <Route
-          path="/login"
-          element={
-            isAuthenticated ? <Navigate to="/" replace /> : <LoginPage />
-          }
-        />
-        <Route
-          path="/*"
-          element={
-            isAuthenticated ? <AppLayout /> : <Navigate to="/" replace />
-          }
-        />
+        <Route path="/login" element={<Navigate to="/" replace />} />
+        <Route path="/*" element={<AppLayout />} />
       </Routes>
     </Suspense>
   );

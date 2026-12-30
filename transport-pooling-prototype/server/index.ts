@@ -8,10 +8,15 @@ import type { Document } from "mongodb";
 import { connectToDatabase, closeDatabase } from "./db.js";
 import type {
   Booking,
+  BookingStatus,
+  BookingStatusStat,
   CargoCategory,
+  CargoVolumeStat,
+  DashboardAnalytics,
   Farmer,
   Journey,
   LoadRequest,
+  LoadStatus,
   User,
   Vehicle,
 } from "../src/models.js";
@@ -19,6 +24,20 @@ import type {
 const app = express();
 const port = Number(process.env.API_PORT ?? process.env.PORT ?? 3001);
 const categories: CargoCategory[] = ["vegetables", "grains", "fruit", "mixed"];
+const bookingStatuses: BookingStatus[] = [
+  "requested",
+  "accepted",
+  "in_transit",
+  "completed",
+  "cancelled",
+];
+const loadStatuses: LoadStatus[] = [
+  "open",
+  "matched",
+  "in_transit",
+  "delivered",
+  "cancelled",
+];
 type StoredDocument = Document & { _id: string };
 
 app.use(
@@ -102,23 +121,96 @@ async function getDocument<T>(
     .findOne({ _id: id }, { projection: { _id: 0 } }) as Promise<T | null>;
 }
 
+async function getDashboardAnalytics(): Promise<DashboardAnalytics> {
+  const db = await connectToDatabase();
+
+  const [
+    openLoadsCount,
+    activeTripsCount,
+    totalBookingsCount,
+    capacityAgg,
+    cargoAgg,
+    bookingStatusAgg,
+  ] = await Promise.all([
+    db.collection<StoredDocument>("loadRequests").countDocuments({ status: "open" }),
+    db
+      .collection<StoredDocument>("bookings")
+      .countDocuments({ status: { $in: ["accepted", "in_transit"] } }),
+    db.collection<StoredDocument>("bookings").countDocuments({}),
+    db
+      .collection<StoredDocument>("journeys")
+      .aggregate<{ totalCapacity: number }>([
+        { $match: { status: "open" } },
+        { $group: { _id: null, totalCapacity: { $sum: "$remainingCapacityKg" } } },
+      ])
+      .toArray(),
+    db
+      .collection<StoredDocument>("loadRequests")
+      .aggregate<{ _id: CargoCategory; weightKg: number }>([
+        { $group: { _id: "$cargoCategory", weightKg: { $sum: "$weightKg" } } },
+      ])
+      .toArray(),
+    db
+      .collection<StoredDocument>("bookings")
+      .aggregate<{ _id: BookingStatus; count: number }>([
+        { $group: { _id: "$status", count: { $sum: 1 } } },
+      ])
+      .toArray(),
+  ]);
+
+  const cargoMap = new Map(cargoAgg.map((entry) => [entry._id, entry.weightKg]));
+  const statusMap = new Map(bookingStatusAgg.map((entry) => [entry._id, entry.count]));
+
+  const cargoVolumes: CargoVolumeStat[] = categories.map((category) => ({
+    category,
+    weightKg: cargoMap.get(category) ?? 0,
+  }));
+
+  const bookingStatusCounts: BookingStatusStat[] = bookingStatuses.map((status) => ({
+    status,
+    count: statusMap.get(status) ?? 0,
+  }));
+
+  return {
+    openLoadsCount,
+    activeTripsCount,
+    availableCapacityKg: capacityAgg[0]?.totalCapacity ?? 0,
+    totalBookingsCount,
+    cargoVolumes,
+    bookingStatusCounts,
+  };
+}
+
 app.get("/api/health", async (_req, res) => {
   const db = await connectToDatabase();
   await db.command({ ping: 1 });
   res.json({ status: "ok" });
 });
 
+app.get("/api/dashboard", async (_req, res) => {
+  res.json(await getDashboardAnalytics());
+});
+
 app.get("/api/bootstrap", async (_req, res) => {
-  const [currentFarmer, users, loadRequests, journeys, bookings, vehicles, trackingUpdates] =
-    await Promise.all([
-      getDocument<Farmer>("farmers", "farmer-kavitha"),
-      getDocuments<User>("users"),
-      getDocuments<LoadRequest>("loadRequests"),
-      getDocuments<Journey>("journeys"),
-      getDocuments<Booking>("bookings"),
-      getDocuments<Vehicle>("vehicles"),
-      getDocuments("trackingUpdates"),
-    ]);
+  const [
+    currentFarmer,
+    users,
+    loadRequests,
+    journeys,
+    bookings,
+    vehicles,
+    trackingUpdates,
+    dashboard,
+  ] = await Promise.all([
+    getDocument<Farmer>("farmers", "farmer-kavitha"),
+    getDocuments<User>("users"),
+    getDocuments<LoadRequest>("loadRequests"),
+    getDocuments<Journey>("journeys"),
+    getDocuments<Booking>("bookings"),
+    getDocuments<Vehicle>("vehicles"),
+    getDocuments("trackingUpdates"),
+    getDashboardAnalytics(),
+  ]);
 
   if (!currentFarmer) {
     throw Object.assign(
@@ -129,13 +221,38 @@ app.get("/api/bootstrap", async (_req, res) => {
 
   res.json({
     currentFarmer,
-    users,
+    users: users.map((user) =>
+      user.id === currentFarmer.id ? { ...user, ...currentFarmer } : user,
+    ),
     loadRequests,
     journeys,
     bookings,
     vehicles,
     trackingUpdates,
+    dashboard,
   });
+});
+
+app.patch("/api/profile", async (req, res) => {
+  const body = objectBody(req);
+  const profile = {
+    name: requiredString(body, "name", 100),
+    farmName: requiredString(body, "farmName", 100),
+    phone: requiredString(body, "phone", 40),
+    homeRegion: requiredString(body, "homeRegion", 100),
+  };
+  const db = await connectToDatabase();
+  const result = await db
+    .collection<StoredDocument>("farmers")
+    .updateOne({ _id: "farmer-kavitha" }, { $set: profile });
+
+  if (!result.matchedCount) {
+    throw Object.assign(new Error("Farmer profile was not found."), {
+      status: 404,
+    });
+  }
+
+  res.json(await getDocument<Farmer>("farmers", "farmer-kavitha"));
 });
 
 app.post("/api/load-requests", async (req, res) => {
@@ -277,9 +394,14 @@ app.post("/api/vehicles", async (req, res) => {
     });
   }
 
+  const ownerId =
+    typeof body.ownerId === "string" && body.ownerId.trim()
+      ? body.ownerId.trim()
+      : "farmer-kavitha";
+
   const vehicle: Vehicle = {
     id: randomUUID(),
-    ownerId: "farmer-kavitha",
+    ownerId,
     registration: requiredString(body, "registration", 30),
     vehicleType: requiredString(body, "vehicleType"),
     payloadKg: requiredNumber(body, "payloadKg", 1),
@@ -291,6 +413,68 @@ app.post("/api/vehicles", async (req, res) => {
   const db = await connectToDatabase();
   await db.collection<StoredDocument>("vehicles").insertOne({ _id: vehicle.id, ...vehicle });
   res.status(201).json(vehicle);
+});
+
+app.patch("/api/bookings/:id", async (req, res) => {
+  const body = objectBody(req);
+  const status = body.status;
+  if (typeof status !== "string" || !bookingStatuses.includes(status as BookingStatus)) {
+    throw Object.assign(new Error("A valid booking status is required."), {
+      status: 400,
+    });
+  }
+
+  const bookingId = String(req.params.id);
+  const existing = await getDocument<Booking>("bookings", bookingId);
+  if (!existing) {
+    throw Object.assign(new Error("Booking was not found."), { status: 404 });
+  }
+
+  const db = await connectToDatabase();
+  await db
+    .collection<StoredDocument>("bookings")
+    .updateOne({ _id: bookingId }, { $set: { status: status as BookingStatus } });
+
+  if (existing.status === "requested" && status === "accepted") {
+    const journey = await getDocument<Journey>("journeys", existing.journeyId);
+    if (journey) {
+      const nextRemaining = Math.max(0, journey.remainingCapacityKg - existing.weightKg);
+      await db.collection<StoredDocument>("journeys").updateOne(
+        { _id: journey.id },
+        {
+          $set: {
+            remainingCapacityKg: nextRemaining,
+            status: nextRemaining === 0 ? "full" : journey.status,
+          },
+        },
+      );
+    }
+  }
+
+  res.json(await getDocument<Booking>("bookings", bookingId));
+});
+
+app.patch("/api/load-requests/:id", async (req, res) => {
+  const body = objectBody(req);
+  const status = body.status;
+  if (typeof status !== "string" || !loadStatuses.includes(status as LoadStatus)) {
+    throw Object.assign(new Error("A valid load status is required."), {
+      status: 400,
+    });
+  }
+
+  const loadId = String(req.params.id);
+  const existing = await getDocument<LoadRequest>("loadRequests", loadId);
+  if (!existing) {
+    throw Object.assign(new Error("Load request was not found."), { status: 404 });
+  }
+
+  const db = await connectToDatabase();
+  await db
+    .collection<StoredDocument>("loadRequests")
+    .updateOne({ _id: loadId }, { $set: { status: status as LoadStatus } });
+
+  res.json(await getDocument<LoadRequest>("loadRequests", loadId));
 });
 
 const errorHandler: ErrorRequestHandler = (error, _req, res, _next) => {

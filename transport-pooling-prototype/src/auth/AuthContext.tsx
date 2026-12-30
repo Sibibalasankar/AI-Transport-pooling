@@ -14,7 +14,7 @@ interface AuthContextValue {
 const AuthContext = createContext<AuthContextValue | null>(null);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [isAuthenticated, setIsAuthenticated] = useState(false);
+  const [isAuthenticated, setIsAuthenticated] = useState(true);
   const [mobileNumber, setMobileNumber] = useState("");
   const [pendingOtp, setPendingOtp] = useState("");
   const [otpRequested, setOtpRequested] = useState(false);

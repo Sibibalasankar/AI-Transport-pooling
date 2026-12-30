@@ -612,6 +612,96 @@ dialog::backdrop {
   line-height: 1.5;
 }
 
+.form-notice--error {
+  color: #8b3d34;
+  background: #fceceb;
+  border: 1px solid #f3d0cc;
+}
+
+.profile-modal {
+  width: min(540px, calc(100% - 32px));
+  max-height: calc(100vh - 32px);
+  max-height: min(720px, calc(100dvh - 32px));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.profile-modal-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 24px 24px 18px;
+}
+
+.profile-modal-header .eyebrow {
+  margin: 0 0 9px;
+  font-size: 11px;
+}
+
+.profile-modal-header h2 {
+  margin: 0;
+  font-size: 21px;
+  letter-spacing: -0.6px;
+}
+
+.profile-modal-copy {
+  margin: 7px 0 0;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.profile-modal-close {
+  display: grid;
+  width: 34px;
+  min-width: 34px;
+  height: 34px;
+  place-items: center;
+  padding: 0;
+  color: #56635a;
+  background: #f5f6f2;
+  border: 0;
+  border-radius: 8px;
+  font-size: 20px;
+  line-height: 1;
+}
+
+.profile-modal-close:hover:not(:disabled) {
+  color: var(--ink);
+  background: #e9ede6;
+}
+
+.profile-modal-close:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.profile-modal .data-form {
+  padding: 0 24px 24px;
+}
+
+.profile-modal .form-notice {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+
+.profile-modal .button:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+  transform: none;
+}
+
+@media (max-width: 560px) {
+  .profile-modal-header {
+    padding: 20px 18px 16px;
+  }
+
+  .profile-modal .data-form {
+    padding: 0 18px 20px;
+  }
+}
+
 @media (max-width: 900px) {
   .search-panel {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -737,6 +827,42 @@ dialog::backdrop {
   display: flex;
   align-items: center;
   gap: 10px;
+}
+
+.role-switcher {
+  display: inline-flex;
+  padding: 3px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  gap: 2px;
+}
+
+.role-switch-btn {
+  min-height: 30px;
+  padding: 0 12px;
+  color: var(--muted);
+  background: transparent;
+  border: 0;
+  border-radius: 7px;
+  font-size: 13px;
+  font-weight: 650;
+  cursor: pointer;
+  transition:
+    background 140ms ease,
+    color 140ms ease;
+}
+
+.role-switch-btn--active {
+  color: var(--white);
+  background: var(--green);
+}
+
+.role-action-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
 }
 
 .account-role {

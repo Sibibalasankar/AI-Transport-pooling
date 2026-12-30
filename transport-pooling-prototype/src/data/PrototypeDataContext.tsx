@@ -7,13 +7,18 @@ import {
 } from "react";
 import type {
   Booking,
+  BookingStatus,
+  DashboardAnalytics,
   Farmer,
   Journey,
   LoadRequest,
+  LoadStatus,
   TrackingUpdate,
   User,
   Vehicle,
 } from "../models";
+
+export type WorkspaceRole = "farmer" | "driver";
 
 type NewLoad = Omit<LoadRequest, "id" | "farmerId" | "status">;
 
@@ -38,11 +43,20 @@ interface BootstrapData {
   bookings: Booking[];
   vehicles: Vehicle[];
   trackingUpdates: TrackingUpdate[];
+  dashboard: DashboardAnalytics;
 }
 
 interface PrototypeDataContextValue extends BootstrapData {
+  activeRole: WorkspaceRole;
+  setActiveRole: (role: WorkspaceRole) => void;
+  activeDriver: User | undefined;
+  updateProfile: (
+    profile: Pick<Farmer, "name" | "farmName" | "phone" | "homeRegion">,
+  ) => Promise<void>;
   createLoad: (load: NewLoad) => Promise<void>;
+  updateLoadStatus: (loadId: string, status: LoadStatus) => Promise<void>;
   createBooking: (journey: Journey) => Promise<void>;
+  updateBookingStatus: (bookingId: string, status: BookingStatus) => Promise<void>;
   publishJourney: (journey: NewJourney) => Promise<void>;
   addVehicle: (vehicle: NewVehicle) => Promise<void>;
 }
@@ -76,6 +90,15 @@ async function request<T>(path: string, options?: RequestInit): Promise<T> {
 export function PrototypeDataProvider({ children }: { children: ReactNode }) {
   const [bootstrap, setBootstrap] = useState<BootstrapData | null>(null);
   const [loadError, setLoadError] = useState("");
+  const [activeRole, setActiveRoleState] = useState<WorkspaceRole>(() => {
+    const saved = localStorage.getItem("fieldfare-active-role");
+    return saved === "driver" ? "driver" : "farmer";
+  });
+
+  function setActiveRole(role: WorkspaceRole) {
+    setActiveRoleState(role);
+    localStorage.setItem("fieldfare-active-role", role);
+  }
 
   async function reload(): Promise<void> {
     setLoadError("");
@@ -124,21 +147,51 @@ export function PrototypeDataProvider({ children }: { children: ReactNode }) {
     );
   }
 
+  const activeDriver = bootstrap.users.find((user) => user.role === "driver");
+
   return (
     <PrototypeDataContext.Provider
       value={{
         ...bootstrap,
+        activeRole,
+        setActiveRole,
+        activeDriver,
+        updateProfile: async (profile) => {
+          await request<Farmer>("/profile", {
+            method: "PATCH",
+            body: JSON.stringify(profile),
+          });
+          await reload();
+        },
         createLoad: async (load) => {
           await post<LoadRequest>("/load-requests", load);
         },
+        updateLoadStatus: async (loadId, status) => {
+          await request<LoadRequest>(`/load-requests/${encodeURIComponent(loadId)}`, {
+            method: "PATCH",
+            body: JSON.stringify({ status }),
+          });
+          await reload();
+        },
         createBooking: async (journey) => {
           await post<Booking>("/bookings", { journeyId: journey.id });
+        },
+        updateBookingStatus: async (bookingId, status) => {
+          await request<Booking>(`/bookings/${encodeURIComponent(bookingId)}`, {
+            method: "PATCH",
+            body: JSON.stringify({ status }),
+          });
+          await reload();
         },
         publishJourney: async (journey) => {
           await post<Journey>("/journeys", journey);
         },
         addVehicle: async (vehicle) => {
-          await post<Vehicle>("/vehicles", vehicle);
+          const ownerId =
+            activeRole === "driver" && activeDriver
+              ? activeDriver.id
+              : bootstrap.currentFarmer.id;
+          await post<Vehicle>("/vehicles", { ...vehicle, ownerId });
         },
       }}
     >

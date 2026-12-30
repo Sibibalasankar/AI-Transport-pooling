@@ -5,7 +5,14 @@ import type { CargoCategory } from "../models";
 import { formatDate, formatMoney, getFutureDateInputValue } from "../utils/format";
 
 export default function LoadsPage() {
-  const { currentFarmer, loadRequests, createLoad } = usePrototypeData();
+  const {
+    currentFarmer,
+    activeRole,
+    loadRequests,
+    users,
+    createLoad,
+    updateLoadStatus,
+  } = usePrototypeData();
   const [showForm, setShowForm] = useState(false);
   const [createdNotice, setCreatedNotice] = useState("");
 
@@ -37,23 +44,42 @@ export default function LoadsPage() {
     }
   }
 
+  async function handleDriverStatusChange(loadId: string, status: "matched" | "in_transit" | "delivered") {
+    try {
+      await updateLoadStatus(loadId, status);
+      setCreatedNotice(`Load updated to ${status.replace("_", " ")}.`);
+    } catch (error) {
+      setCreatedNotice(
+        error instanceof Error ? error.message : "Could not update load status.",
+      );
+    }
+  }
+
   return (
     <div className="page">
       <div className="page-header">
         <div>
-          <p className="eyebrow">Farmer requests</p>
-          <h1>My loads</h1>
+          <p className="eyebrow">
+            {activeRole === "driver" ? "Available cargo" : "Farmer requests"}
+          </p>
+          <h1>
+            {activeRole === "driver" ? "Products to pick" : "My products & loads"}
+          </h1>
           <p className="intro-copy">
-            Track produce you need to move and review its matching status.
+            {activeRole === "driver"
+              ? "Browse produce listed by farmers and accept loads for pickup."
+              : "List produce you need to move and track its matching status."}
           </p>
         </div>
-        <button
-          className="button"
-          type="button"
-          onClick={() => setShowForm((value) => !value)}
-        >
-          {showForm ? "Close form" : "Post a load"}
-        </button>
+        {activeRole === "farmer" && (
+          <button
+            className="button"
+            type="button"
+            onClick={() => setShowForm((value) => !value)}
+          >
+            {showForm ? "Close form" : "Post a load"}
+          </button>
+        )}
       </div>
 
       {createdNotice && (
@@ -62,7 +88,7 @@ export default function LoadsPage() {
         </p>
       )}
 
-      {showForm && (
+      {activeRole === "farmer" && showForm && (
         <section className="panel form-panel" aria-labelledby="load-form-title">
           <div className="panel-heading">
             <div>
@@ -142,7 +168,9 @@ export default function LoadsPage() {
       )}
 
       <div className="section-title-row">
-        <h2>Load requests</h2>
+        <h2>
+          {activeRole === "driver" ? "Available products" : "Load requests"}
+        </h2>
         <span className="results-count">{loadRequests.length} total</span>
       </div>
       <div className="table-wrap">
@@ -155,27 +183,73 @@ export default function LoadsPage() {
               <th scope="col">Preferred date</th>
               <th scope="col">Budget</th>
               <th scope="col">Status</th>
+              {activeRole === "driver" && <th scope="col">Action</th>}
             </tr>
           </thead>
           <tbody>
-            {loadRequests.map((load) => (
-              <tr key={load.id}>
-                <td>
-                  <strong>{load.cargoLabel}</strong>
-                  <span className="table-subtext">{load.cargoCategory}</span>
-                </td>
-                <td>
-                  {load.pickup} <span aria-hidden="true">→</span>{" "}
-                  {load.destination}
-                </td>
-                <td>{load.weightKg.toLocaleString("en-IN")} kg</td>
-                <td>{formatDate(load.requestedDate)}</td>
-                <td>{formatMoney(load.budget)}</td>
-                <td>
-                  <StatusPill status={load.status} />
-                </td>
-              </tr>
-            ))}
+            {loadRequests.map((load) => {
+              const farmer = users.find((user) => user.id === load.farmerId);
+              return (
+                <tr key={load.id}>
+                  <td>
+                    <strong>{load.cargoLabel}</strong>
+                    <span className="table-subtext">
+                      {load.cargoCategory}
+                      {activeRole === "driver" && farmer
+                        ? ` · ${farmer.name}`
+                        : ""}
+                    </span>
+                  </td>
+                  <td>
+                    {load.pickup} <span aria-hidden="true">→</span>{" "}
+                    {load.destination}
+                  </td>
+                  <td>{load.weightKg.toLocaleString("en-IN")} kg</td>
+                  <td>{formatDate(load.requestedDate)}</td>
+                  <td>{formatMoney(load.budget)}</td>
+                  <td>
+                    <StatusPill status={load.status} />
+                  </td>
+                  {activeRole === "driver" && (
+                    <td>
+                      {load.status === "open" && (
+                        <button
+                          className="button button--quiet"
+                          type="button"
+                          onClick={() =>
+                            void handleDriverStatusChange(load.id, "matched")
+                          }
+                        >
+                          Pick up
+                        </button>
+                      )}
+                      {load.status === "matched" && (
+                        <button
+                          className="button button--quiet"
+                          type="button"
+                          onClick={() =>
+                            void handleDriverStatusChange(load.id, "in_transit")
+                          }
+                        >
+                          Start transit
+                        </button>
+                      )}
+                      {load.status === "in_transit" && (
+                        <button
+                          className="button button--quiet"
+                          type="button"
+                          onClick={() =>
+                            void handleDriverStatusChange(load.id, "delivered")
+                          }
+                        >
+                          Deliver
+                        </button>
+                      )}
+                    </td>
+                  )}
+                </tr>
+              );
+            })}
           </tbody>
         </table>
       </div>

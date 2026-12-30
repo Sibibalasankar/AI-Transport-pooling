@@ -1,7 +1,8 @@
 # Fieldfare mobile app
 
 The Expo app uses the shared Fieldfare API for saved profile, journey,
-booking, vehicle, load, and tracking records. The API and database setup are
+booking, vehicle, load, and tracking records. Profile name, farm, phone, and
+region edits are saved to the shared database. The API and database setup are
 documented in [`../README.md`](../README.md).
 
 ## Start the app

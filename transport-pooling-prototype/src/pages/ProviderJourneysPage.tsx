@@ -5,9 +5,18 @@ import type { CargoCategory } from "../models";
 import { getFutureDateInputValue } from "../utils/format";
 
 export default function ProviderJourneysPage() {
-  const { journeys, vehicles, publishJourney } = usePrototypeData();
+  const { activeRole, activeDriver, journeys, vehicles, publishJourney } =
+    usePrototypeData();
   const [showForm, setShowForm] = useState(false);
   const [notice, setNotice] = useState("");
+  const visibleJourneys =
+    activeRole === "driver" && activeDriver
+      ? journeys.filter((journey) => journey.driverId === activeDriver.id)
+      : journeys;
+  const selectableVehicles =
+    activeRole === "driver" && activeDriver
+      ? vehicles.filter((vehicle) => vehicle.ownerId === activeDriver.id)
+      : vehicles;
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -89,7 +98,7 @@ export default function ProviderJourneysPage() {
             <div className="field">
               <label htmlFor="journey-vehicle">Vehicle</label>
               <select id="journey-vehicle" name="vehicleId" required>
-                {vehicles.map((vehicle) => (
+                {selectableVehicles.map((vehicle) => (
                   <option key={vehicle.id} value={vehicle.id}>
                     {vehicle.registration} · {vehicle.vehicleType}
                   </option>
@@ -164,11 +173,11 @@ export default function ProviderJourneysPage() {
       )}
 
       <div className="section-title-row">
-        <h2>Planned journeys</h2>
-        <span className="results-count">{journeys.length} total</span>
+        <h2>My vehicle routes &amp; space</h2>
+        <span className="results-count">{visibleJourneys.length} total</span>
       </div>
       <div className="journey-list">
-        {journeys.map((journey) => (
+        {visibleJourneys.map((journey) => (
           <JourneyCard key={journey.id} journey={journey} />
         ))}
       </div>
