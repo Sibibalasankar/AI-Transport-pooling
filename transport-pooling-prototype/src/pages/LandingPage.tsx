@@ -101,7 +101,8 @@ export default function LandingPage() {
               <a
                 className="button button--quiet"
                 download="Fieldfare.apk"
-                href="/Fieldfare.apk"
+                href="https://github.com/Sibibalasankar/AI-Transport-pooling/releases/latest/download/Fieldfare.apk"
+                rel="noopener noreferrer"
               >
                 {t("apk.downloadBtn")}
               </a>
@@ -132,7 +133,8 @@ export default function LandingPage() {
           <a
             className="apk-download-btn"
             download="Fieldfare.apk"
-            href="/Fieldfare.apk"
+            href="https://github.com/Sibibalasankar/AI-Transport-pooling/releases/latest/download/Fieldfare.apk"
+            rel="noopener noreferrer"
           >
             <svg
               aria-hidden="true"

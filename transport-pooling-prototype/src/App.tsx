@@ -176,7 +176,8 @@ function AppLayout() {
             <a
               className="apk-download-btn"
               download="Fieldfare.apk"
-              href="/Fieldfare.apk"
+              href="https://github.com/Sibibalasankar/AI-Transport-pooling/releases/latest/download/Fieldfare.apk"
+              rel="noopener noreferrer"
             >
               {t("apk.downloadBtn")}
             </a>
