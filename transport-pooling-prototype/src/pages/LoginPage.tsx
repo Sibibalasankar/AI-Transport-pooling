@@ -36,11 +36,40 @@ export default function LoginPage() {
     getPendingOtp,
     cancelOtp,
     verifyOtp,
+    registerAccount,
   } = useAuth();
+  const [mode, setMode] = useState<"login" | "register">("login");
   const [mobile, setMobile] = useState(mobileNumber);
   const [otp, setOtp] = useState("");
+  const [regRole, setRegRole] = useState<"farmer" | "driver">("farmer");
+  const [regName, setRegName] = useState("");
+  const [regRegion, setRegRegion] = useState("");
+  const [regFarm, setRegFarm] = useState("");
+  const [isCreating, setIsCreating] = useState(false);
   const [error, setError] = useState("");
   const [autoFillEnabled, setAutoFillEnabled] = useState(false);
+
+  async function handleRegister(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setError("");
+    setIsCreating(true);
+    try {
+      await registerAccount({
+        name: regName.trim(),
+        phone: mobile,
+        role: regRole,
+        homeRegion: regRegion.trim(),
+        ...(regRole === "farmer" ? { farmName: regFarm.trim() } : {}),
+      });
+      navigate("/", { replace: true });
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Could not create your account.",
+      );
+    } finally {
+      setIsCreating(false);
+    }
+  }
 
   function handleRequestOtp(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -106,15 +135,103 @@ export default function LoginPage() {
             <LanguageToggle />
           </div>
           <h2 id="login-title">
-            {otpRequested ? t("login.verifyTitle") : t("login.welcome")}
+            {mode === "register"
+              ? "Create account"
+              : otpRequested
+                ? t("login.verifyTitle")
+                : t("login.welcome")}
           </h2>
           <p className="auth-description">
-            {otpRequested
-              ? t("login.verifyDesc", { phone: mobileNumber })
-              : t("login.welcomeDesc")}
+            {mode === "register"
+              ? "Register as a farmer or transport driver."
+              : otpRequested
+                ? t("login.verifyDesc", { phone: mobileNumber })
+                : t("login.welcomeDesc")}
           </p>
 
-          {!otpRequested ? (
+          {mode === "register" ? (
+            <form className="auth-form" onSubmit={handleRegister}>
+              <div className="role-switcher" role="group" aria-label="Account role">
+                <button
+                  type="button"
+                  className={`role-switch-btn${regRole === "farmer" ? " role-switch-btn--active" : ""}`}
+                  onClick={() => setRegRole("farmer")}
+                >
+                  {t("login.farmer")}
+                </button>
+                <button
+                  type="button"
+                  className={`role-switch-btn${regRole === "driver" ? " role-switch-btn--active" : ""}`}
+                  onClick={() => setRegRole("driver")}
+                >
+                  {t("login.driver")}
+                </button>
+              </div>
+              <label htmlFor="reg-name">Full name</label>
+              <input
+                id="reg-name"
+                required
+                placeholder="e.g. Karthik R"
+                value={regName}
+                onChange={(event) => setRegName(event.target.value)}
+              />
+              <label htmlFor="reg-mobile">{t("login.mobileLabel")}</label>
+              <div className="mobile-input">
+                <span aria-hidden="true">+91</span>
+                <input
+                  id="reg-mobile"
+                  inputMode="numeric"
+                  maxLength={10}
+                  minLength={10}
+                  pattern="[0-9]{10}"
+                  placeholder={t("login.mobilePlaceholder")}
+                  required
+                  type="tel"
+                  value={mobile}
+                  onChange={(event) =>
+                    setMobile(event.target.value.replace(/\D/g, "").slice(0, 10))
+                  }
+                />
+              </div>
+              <label htmlFor="reg-region">Home region</label>
+              <input
+                id="reg-region"
+                required
+                placeholder="e.g. Thanjavur"
+                value={regRegion}
+                onChange={(event) => setRegRegion(event.target.value)}
+              />
+              {regRole === "farmer" && (
+                <>
+                  <label htmlFor="reg-farm">Farm name</label>
+                  <input
+                    id="reg-farm"
+                    required
+                    placeholder="e.g. Cauvery Greens"
+                    value={regFarm}
+                    onChange={(event) => setRegFarm(event.target.value)}
+                  />
+                </>
+              )}
+              <button
+                className="button auth-submit"
+                disabled={isCreating}
+                type="submit"
+              >
+                {isCreating ? "Creating…" : "Create account"}
+              </button>
+              <button
+                className="text-button"
+                type="button"
+                onClick={() => {
+                  setError("");
+                  setMode("login");
+                }}
+              >
+                Already have an account? Sign in
+              </button>
+            </form>
+          ) : !otpRequested ? (
             <form className="auth-form" onSubmit={handleRequestOtp}>
               <label htmlFor="mobile-number">{t("login.mobileLabel")}</label>
               <div className="mobile-input">
@@ -196,7 +313,7 @@ export default function LoginPage() {
               {error}
             </p>
           )}
-          {!otpRequested && (
+          {mode === "login" && !otpRequested && (
             <div
               className="auth-prototype-note role-action-row"
               role="group"
@@ -216,6 +333,17 @@ export default function LoginPage() {
                 onClick={() => setMobile("9876510384")}
               >
                 {t("login.driver")}
+              </button>
+              <span aria-hidden="true">·</span>
+              <button
+                type="button"
+                className="text-button"
+                onClick={() => {
+                  setError("");
+                  setMode("register");
+                }}
+              >
+                Create account
               </button>
             </div>
           )}

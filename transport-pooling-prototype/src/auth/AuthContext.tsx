@@ -1,6 +1,14 @@
 import { createContext, useContext, useState, type ReactNode } from "react";
 import type { User } from "../models";
 
+interface RegisterPayload {
+  name: string;
+  phone: string;
+  role: "farmer" | "driver";
+  homeRegion: string;
+  farmName?: string;
+}
+
 interface AuthContextValue {
   isAuthenticated: boolean;
   authenticatedUserId: string | null;
@@ -10,6 +18,7 @@ interface AuthContextValue {
   getPendingOtp: () => string;
   cancelOtp: () => void;
   verifyOtp: (otp: string) => Promise<boolean>;
+  registerAccount: (payload: RegisterPayload) => Promise<User>;
   logout: () => void;
 }
 
@@ -63,6 +72,28 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return true;
   }
 
+  async function registerAccount(payload: RegisterPayload): Promise<User> {
+    const response = await fetch(`${apiBaseUrl}/auth/register`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    const body = (await response.json().catch(() => null)) as {
+      user?: User;
+      error?: string;
+    } | null;
+
+    if (!response.ok || !body?.user) {
+      throw new Error(body?.error ?? "Could not create account.");
+    }
+
+    localStorage.setItem("fieldfare-user-id", body.user.id);
+    setAuthenticatedUserId(body.user.id);
+    setOtpRequested(false);
+    setPendingOtp("");
+    return body.user;
+  }
+
   function cancelOtp() {
     setMobileNumber("");
     setPendingOtp("");
@@ -92,6 +123,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         getPendingOtp,
         cancelOtp,
         verifyOtp,
+        registerAccount,
         logout,
       }}
     >

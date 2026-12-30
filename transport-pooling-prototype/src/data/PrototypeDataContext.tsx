@@ -191,6 +191,17 @@ export function PrototypeDataProvider({ children }: { children: ReactNode }) {
     authenticatedUser.role === "driver" ? "driver" : "farmer";
   const activeDriver =
     authenticatedUser.role === "driver" ? authenticatedUser : undefined;
+  const activeFarmer: Farmer =
+    authenticatedUser.role === "farmer"
+      ? {
+          ...bootstrap.currentFarmer,
+          ...authenticatedUser,
+          role: "farmer",
+          farmName:
+            (authenticatedUser as Farmer).farmName ??
+            bootstrap.currentFarmer.farmName,
+        }
+      : bootstrap.currentFarmer;
   const activeUserId = authenticatedUser.id;
   const userNotifications = bootstrap.notifications.filter(
     (item) => item.recipientId === activeUserId,
@@ -203,6 +214,7 @@ export function PrototypeDataProvider({ children }: { children: ReactNode }) {
     <PrototypeDataContext.Provider
       value={{
         ...bootstrap,
+        currentFarmer: activeFarmer,
         notifications: userNotifications,
         activeRole,
         activeDriver,
@@ -237,7 +249,7 @@ export function PrototypeDataProvider({ children }: { children: ReactNode }) {
         updateProfile: async (profile) => {
           await request<Farmer>("/profile", {
             method: "PATCH",
-            body: JSON.stringify(profile),
+            body: JSON.stringify({ ...profile, farmerId: activeFarmer.id }),
           });
           await reload();
         },

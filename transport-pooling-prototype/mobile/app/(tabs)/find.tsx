@@ -1,95 +1,322 @@
 import { useState } from 'react';
-import { Alert, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import {
+  Modal,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import FieldfareButton from '@/src/components/FieldfareButton';
 import JourneyCard from '@/src/components/JourneyCard';
 import { useFieldfareData } from '@/src/data/FieldfareDataContext';
+import { useMobileLanguage } from '@/src/i18n/LanguageContext';
 import { colors } from '@/src/theme';
+import type { CargoCategory } from '../../../src/models';
 
 export default function FindScreen() {
-  const { data, createBooking } = useFieldfareData();
-  const [origin, setOrigin] = useState('');
-  const [destination, setDestination] = useState('');
-  const [hasSearched, setHasSearched] = useState(false);
-  const [requestingId, setRequestingId] = useState('');
+  const {
+    data,
+    activeRole,
+    activeDriver,
+    createBooking,
+    publishJourney,
+    updateJourneyStatus,
+    deleteJourney,
+    addVehicle,
+    deleteVehicle,
+    showToast,
+  } = useFieldfareData();
+  const { t } = useMobileLanguage();
 
-  const visibleJourneys = data.journeys.filter((journey) => {
-    if (journey.status !== 'open') return false;
-    const pickup = origin.trim().toLowerCase();
-    const dropoff = destination.trim().toLowerCase();
-    const pickupIndex = pickup
-      ? journey.route.findIndex((stop) => stop.toLowerCase().includes(pickup))
-      : -1;
-    const dropoffIndex = dropoff
-      ? journey.route.findIndex(
-          (stop, index) =>
-            index > pickupIndex && stop.toLowerCase().includes(dropoff),
-        )
-      : -1;
-    return (
-      (!pickup || pickupIndex >= 0) &&
-      (!dropoff || dropoffIndex >= 0)
+  // Farmer search state
+  const [pickup, setPickup] = useState('');
+  const [destination, setDestination] = useState('');
+  const [minWeight, setMinWeight] = useState('');
+
+  // Driver modals
+  const [showRouteModal, setShowRouteModal] = useState(false);
+  const [origin, setOrigin] = useState('');
+  const [routeDest, setRouteDest] = useState('');
+  const [capacity, setCapacity] = useState('');
+  const [price, setPrice] = useState('');
+
+  const [showVehicleModal, setShowVehicleModal] = useState(false);
+  const [reg, setReg] = useState('');
+  const [vType, setVType] = useState('Covered mini truck');
+  const [payload, setPayload] = useState('');
+
+  if (activeRole === 'driver' && activeDriver) {
+    const driverJourneys = data.journeys.filter(
+      (j) => j.driverId === activeDriver.id,
     );
+    const driverVehicles = data.vehicles.filter(
+      (v) => v.ownerId === activeDriver.id,
+    );
+    const activeVehicles = driverVehicles.filter((v) => v.status === 'active');
+
+    async function handlePublishRoute() {
+      if (!origin.trim() || !routeDest.trim() || !activeVehicles[0]) {
+        showToast('Enter route stops and ensure you have an active vehicle.', 'error');
+        return;
+      }
+      const dep = new Date();
+      dep.setDate(dep.getDate() + 1);
+      dep.setHours(6, 30, 0, 0);
+      const arr = new Date(dep.getTime() + 4 * 60 * 60 * 1000);
+      try {
+        await publishJourney({
+          vehicleId: activeVehicles[0].id,
+          route: [origin.trim(), routeDest.trim()],
+          departureAt: dep.toISOString(),
+          arrivalAt: arr.toISOString(),
+          capacityKg: Number(capacity) || activeVehicles[0].payloadKg,
+          cargoCategories: ['vegetables' as CargoCategory],
+          priceEstimate: Number(price) || 1200,
+        });
+        setShowRouteModal(false);
+        setOrigin('');
+        setRouteDest('');
+        setCapacity('');
+        setPrice('');
+        showToast('Route published.', 'success');
+      } catch (e) {
+        showToast(e instanceof Error ? e.message : 'Could not publish route.', 'error');
+      }
+    }
+
+    async function handleAddVehicle() {
+      if (!reg.trim() || !payload.trim()) {
+        showToast('Enter registration and payload.', 'error');
+        return;
+      }
+      try {
+        await addVehicle({
+          registration: reg.trim(),
+          vehicleType: vType,
+          payloadKg: Number(payload),
+          cargoCategories: ['vegetables'],
+          features: ['Covered cargo'],
+          status: 'active',
+        });
+        setShowVehicleModal(false);
+        setReg('');
+        setPayload('');
+        showToast('Vehicle added.', 'success');
+      } catch (e) {
+        showToast(e instanceof Error ? e.message : 'Could not add vehicle.', 'error');
+      }
+    }
+
+    return (
+      <SafeAreaView style={styles.safeArea} edges={['top']}>
+        <ScrollView contentContainerStyle={styles.content}>
+          <View style={styles.headerRow}>
+            <Text style={styles.title}>{t('journeys.title')}</Text>
+            <Pressable
+              onPress={() => setShowRouteModal(true)}
+              style={styles.addBtn}
+            >
+              <Text style={styles.addBtnText}>+ {t('journeys.publish')}</Text>
+            </Pressable>
+          </View>
+
+          {driverJourneys.map((journey) => (
+            <View key={journey.id} style={styles.driverCard}>
+              <JourneyCard
+                from={journey.route[0]}
+                to={journey.route[journey.route.length - 1]}
+                time={new Date(journey.departureAt).toLocaleString('en-IN', {
+                  dateStyle: 'medium',
+                  timeStyle: 'short',
+                })}
+                capacity={`${journey.remainingCapacityKg} / ${journey.capacityKg} kg`}
+                price={`₹${journey.priceEstimate}`}
+                status={t(`status.${journey.status}`)}
+                actionLabel={t(`status.${journey.status}`)}
+                onAction={() => {}}
+              />
+              <View style={styles.actionRow}>
+                {(journey.status === 'open' || journey.status === 'full') ? (
+                  <>
+                    <Pressable
+                      onPress={() =>
+                        void updateJourneyStatus(journey.id, 'in_transit')
+                          .then(() => showToast('Journey in transit.', 'success'))
+                          .catch((e) => showToast(e.message, 'error'))
+                      }
+                      style={styles.smallBtn}
+                    >
+                      <Text style={styles.smallBtnText}>{t('journeys.startTransit')}</Text>
+                    </Pressable>
+                    <Pressable
+                      onPress={() =>
+                        void updateJourneyStatus(journey.id, 'cancelled')
+                          .then(() => showToast('Journey cancelled.', 'success'))
+                          .catch((e) => showToast(e.message, 'error'))
+                      }
+                      style={styles.smallBtn}
+                    >
+                      <Text style={styles.smallBtnText}>{t('journeys.cancelRoute')}</Text>
+                    </Pressable>
+                  </>
+                ) : null}
+                {journey.status === 'in_transit' ? (
+                  <Pressable
+                    onPress={() =>
+                      void updateJourneyStatus(journey.id, 'completed')
+                        .then(() => showToast('Journey completed.', 'success'))
+                        .catch((e) => showToast(e.message, 'error'))
+                    }
+                    style={styles.smallBtn}
+                  >
+                    <Text style={styles.smallBtnText}>{t('journeys.markCompleted')}</Text>
+                  </Pressable>
+                ) : null}
+                {journey.status !== 'in_transit' && journey.status !== 'completed' ? (
+                  <Pressable
+                    onPress={() =>
+                      void deleteJourney(journey.id)
+                        .then(() => showToast('Journey deleted.', 'success'))
+                        .catch((e) => showToast(e.message, 'error'))
+                    }
+                    style={[styles.smallBtn, styles.dangerBtn]}
+                  >
+                    <Text style={styles.dangerText}>{t('action.delete')}</Text>
+                  </Pressable>
+                ) : null}
+              </View>
+            </View>
+          ))}
+
+          <View style={[styles.headerRow, { marginTop: 18 }]}>
+            <Text style={styles.title}>{t('vehicles.driverTitle')}</Text>
+            <Pressable
+              onPress={() => setShowVehicleModal(true)}
+              style={styles.addBtn}
+            >
+              <Text style={styles.addBtnText}>+ {t('vehicles.add')}</Text>
+            </Pressable>
+          </View>
+
+          {driverVehicles.map((v) => (
+            <View key={v.id} style={styles.vehicleCard}>
+              <View style={styles.vehicleInfo}>
+                <Text style={styles.vehicleTitle}>{v.vehicleType}</Text>
+                <Text style={styles.vehicleSub}>
+                  {v.registration} · {v.payloadKg} kg · {t(`status.${v.status}`)}
+                </Text>
+              </View>
+              <Pressable
+                onPress={() =>
+                  void deleteVehicle(v.id)
+                    .then(() => showToast('Vehicle deleted.', 'success'))
+                    .catch((e) => showToast(e.message, 'error'))
+                }
+                style={[styles.smallBtn, styles.dangerBtn]}
+              >
+                <Text style={styles.dangerText}>{t('action.delete')}</Text>
+              </Pressable>
+            </View>
+          ))}
+        </ScrollView>
+
+        <Modal visible={showRouteModal} transparent animationType="slide">
+          <View style={styles.modalBackdrop}>
+            <View style={styles.modalCard}>
+              <Text style={styles.modalTitle}>{t('journeys.publish')}</Text>
+              <TextInput placeholder="Origin" value={origin} onChangeText={setOrigin} style={styles.input} />
+              <TextInput placeholder="Destination" value={routeDest} onChangeText={setRouteDest} style={styles.input} />
+              <TextInput placeholder="Capacity (kg)" keyboardType="number-pad" value={capacity} onChangeText={setCapacity} style={styles.input} />
+              <TextInput placeholder="Price (₹)" keyboardType="number-pad" value={price} onChangeText={setPrice} style={styles.input} />
+              <View style={styles.modalActions}>
+                <Pressable onPress={() => setShowRouteModal(false)} style={styles.cancelBtn}>
+                  <Text>{t('action.cancel')}</Text>
+                </Pressable>
+                <View style={{ flex: 1 }}>
+                  <FieldfareButton label={t('journeys.publish')} onPress={() => void handlePublishRoute()} />
+                </View>
+              </View>
+            </View>
+          </View>
+        </Modal>
+
+        <Modal visible={showVehicleModal} transparent animationType="slide">
+          <View style={styles.modalBackdrop}>
+            <View style={styles.modalCard}>
+              <Text style={styles.modalTitle}>{t('vehicles.add')}</Text>
+              <TextInput placeholder="Registration (e.g. TN 49 AB 1234)" value={reg} onChangeText={setReg} style={styles.input} />
+              <TextInput placeholder="Vehicle type" value={vType} onChangeText={setVType} style={styles.input} />
+              <TextInput placeholder="Payload (kg)" keyboardType="number-pad" value={payload} onChangeText={setPayload} style={styles.input} />
+              <View style={styles.modalActions}>
+                <Pressable onPress={() => setShowVehicleModal(false)} style={styles.cancelBtn}>
+                  <Text>{t('action.cancel')}</Text>
+                </Pressable>
+                <View style={{ flex: 1 }}>
+                  <FieldfareButton label={t('vehicles.add')} onPress={() => void handleAddVehicle()} />
+                </View>
+              </View>
+            </View>
+          </View>
+        </Modal>
+      </SafeAreaView>
+    );
+  }
+
+  // Farmer view: Find Transport
+  const openJourneys = data.journeys.filter((journey) => {
+    if (journey.status !== 'open') return false;
+    const from = pickup.trim().toLowerCase();
+    const to = destination.trim().toLowerCase();
+    const fromIdx = from ? journey.route.findIndex((p) => p.toLowerCase().includes(from)) : -1;
+    const toIdx = to
+      ? journey.route.findIndex((p, i) => i > fromIdx && p.toLowerCase().includes(to))
+      : -1;
+    const routeOk = (!from || fromIdx >= 0) && (!to || toIdx >= 0);
+    const minW = Number(minWeight);
+    const capOk = !minWeight || !Number.isFinite(minW) || journey.remainingCapacityKg >= minW;
+    return routeOk && capOk;
   });
 
-  async function requestSpace(journeyId: string) {
-    setRequestingId(journeyId);
-    try {
-      await createBooking(journeyId);
-      Alert.alert('Request sent', 'Your booking request is saved and awaiting provider acceptance.');
-    } catch (error) {
-      Alert.alert(
-        'Could not request space',
-        error instanceof Error ? error.message : 'Please try again.',
-      );
-    } finally {
-      setRequestingId('');
-    }
-  }
+  const activeBookedIds = new Set(
+    data.bookings
+      .filter((b) => b.farmerId === data.currentFarmer.id && b.status !== 'cancelled')
+      .map((b) => b.journeyId),
+  );
 
   return (
     <SafeAreaView style={styles.safeArea} edges={['top']}>
-      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-        <Text style={styles.eyebrow}>SHARE A RIDE</Text>
-        <Text style={styles.title}>Find transport</Text>
-        <Text style={styles.subtitle}>
-          Look for space on a journey heading your way.
-        </Text>
+      <ScrollView contentContainerStyle={styles.content}>
+        <Text style={styles.title}>{t('find.title')}</Text>
+        <Text style={styles.subtitle}>{t('find.intro')}</Text>
 
-        <View style={styles.searchPanel}>
-          <Text style={styles.label}>Pickup</Text>
+        <View style={styles.searchCard}>
           <TextInput
-            accessibilityLabel="Pickup location"
-            onChangeText={setOrigin}
-            placeholder="Any pickup"
-            placeholderTextColor={colors.muted}
+            placeholder={t('find.pickup')}
+            value={pickup}
+            onChangeText={setPickup}
             style={styles.input}
-            value={origin}
           />
-          <Text style={styles.label}>Destination</Text>
           <TextInput
-            accessibilityLabel="Destination"
-            onChangeText={setDestination}
-            placeholder="Any destination"
-            placeholderTextColor={colors.muted}
-            style={styles.input}
+            placeholder={t('find.destination')}
             value={destination}
+            onChangeText={setDestination}
+            style={styles.input}
           />
-          <FieldfareButton
-            label="Search journeys"
-            onPress={() => setHasSearched(true)}
+          <TextInput
+            placeholder={t('find.minCapacity')}
+            keyboardType="number-pad"
+            value={minWeight}
+            onChangeText={setMinWeight}
+            style={styles.input}
           />
         </View>
 
-        <View style={styles.resultsHeading}>
-          <Text style={styles.sectionTitle}>Available journeys</Text>
-          <Text style={styles.resultsCount}>
-            {visibleJourneys.length} {visibleJourneys.length === 1 ? 'option' : 'options'}
-          </Text>
-        </View>
-        {visibleJourneys.map((journey) => {
-          const vehicle = data.vehicles.find((item) => item.id === journey.vehicleId);
+        {openJourneys.map((journey) => {
+          const alreadyBooked = activeBookedIds.has(journey.id);
           return (
             <JourneyCard
               key={journey.id}
@@ -99,19 +326,34 @@ export default function FindScreen() {
                 dateStyle: 'medium',
                 timeStyle: 'short',
               })}
-              capacity={`${journey.remainingCapacityKg.toLocaleString('en-IN')} kg available${vehicle ? ` · ${vehicle.vehicleType}` : ''}`}
-              price={`₹${journey.priceEstimate.toLocaleString('en-IN')} estimate`}
-              actionLabel={requestingId === journey.id ? 'Saving…' : 'Request space'}
-              onAction={() => void requestSpace(journey.id)}
+              capacity={`${journey.remainingCapacityKg} kg`}
+              price={`₹${journey.priceEstimate}`}
+              status={alreadyBooked ? t('status.requested') : t(`status.${journey.status}`)}
+              actionLabel={alreadyBooked ? t('status.requested') : 'Request space'}
+              onAction={() => {
+                if (alreadyBooked) return;
+                void createBooking(journey.id)
+                  .then(() => showToast('Booking request saved.', 'success'))
+                  .catch((e) => showToast(e.message, 'error'));
+              }}
             />
           );
         })}
-        {visibleJourneys.length === 0 ? (
-          <Text style={styles.emptyState}>
-            {hasSearched
-              ? 'No journeys match those locations. Try another route.'
-              : 'No open journeys are currently listed.'}
-          </Text>
+
+        {openJourneys.length === 0 ? (
+          <View style={styles.emptyBox}>
+            <Text style={styles.emptyText}>{t('find.none')}</Text>
+            <Pressable
+              onPress={() => {
+                setPickup('');
+                setDestination('');
+                setMinWeight('');
+              }}
+              style={styles.smallBtn}
+            >
+              <Text style={styles.smallBtnText}>{t('action.clearFilters')}</Text>
+            </Pressable>
+          </View>
         ) : null}
       </ScrollView>
     </SafeAreaView>
@@ -119,84 +361,84 @@ export default function FindScreen() {
 }
 
 const styles = StyleSheet.create({
-  safeArea: {
-    flex: 1,
-    backgroundColor: colors.background,
+  safeArea: { flex: 1, backgroundColor: colors.background },
+  content: { padding: 20, paddingBottom: 90, gap: 12 },
+  headerRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  title: { fontSize: 22, fontWeight: '800', color: colors.ink },
+  subtitle: { fontSize: 13, color: colors.muted },
+  addBtn: {
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 10,
+    backgroundColor: colors.green,
   },
-  content: {
-    paddingHorizontal: 20,
-    paddingTop: 18,
-    paddingBottom: 32,
-  },
-  eyebrow: {
-    color: colors.green,
-    fontSize: 11,
-    fontWeight: '800',
-    letterSpacing: 1.2,
-  },
-  title: {
-    marginTop: 7,
-    color: colors.ink,
-    fontSize: 30,
-    fontWeight: '800',
-    letterSpacing: -0.8,
-  },
-  subtitle: {
-    marginTop: 7,
-    marginBottom: 20,
-    color: colors.muted,
-    fontSize: 14,
-    lineHeight: 20,
-  },
-  searchPanel: {
-    gap: 9,
-    padding: 16,
+  addBtnText: { color: colors.white, fontWeight: '700', fontSize: 12 },
+  searchCard: {
+    padding: 14,
     backgroundColor: colors.white,
-    borderColor: colors.line,
     borderRadius: 16,
     borderWidth: 1,
-  },
-  label: {
-    marginTop: 3,
-    color: colors.ink,
-    fontSize: 12,
-    fontWeight: '700',
+    borderColor: colors.line,
+    gap: 10,
   },
   input: {
-    height: 44,
+    height: 42,
     paddingHorizontal: 12,
-    color: colors.ink,
     backgroundColor: '#fcfcfa',
     borderColor: colors.line,
-    borderRadius: 9,
     borderWidth: 1,
-    fontSize: 14,
+    borderRadius: 10,
+    color: colors.ink,
   },
-  resultsHeading: {
+  driverCard: { gap: 6 },
+  actionRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  smallBtn: {
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: colors.line,
+    backgroundColor: colors.white,
+  },
+  smallBtnText: { fontSize: 12, fontWeight: '700', color: colors.green },
+  dangerBtn: { borderColor: '#ead3cd', backgroundColor: '#fdf1ee' },
+  dangerText: { fontSize: 12, fontWeight: '700', color: '#a94e3b' },
+  vehicleCard: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginTop: 25,
-    marginBottom: 12,
-  },
-  sectionTitle: {
-    color: colors.ink,
-    fontSize: 17,
-    fontWeight: '700',
-  },
-  resultsCount: {
-    color: colors.muted,
-    fontSize: 12,
-  },
-  emptyState: {
-    padding: 18,
-    color: colors.muted,
+    padding: 14,
     backgroundColor: colors.white,
-    borderColor: colors.line,
-    borderRadius: 13,
+    borderRadius: 14,
     borderWidth: 1,
-    fontSize: 13,
-    lineHeight: 19,
-    textAlign: 'center',
+    borderColor: colors.line,
+  },
+  vehicleInfo: { flex: 1, gap: 3 },
+  vehicleTitle: { fontSize: 15, fontWeight: '800', color: colors.ink },
+  vehicleSub: { fontSize: 12, color: colors.muted },
+  emptyBox: { alignItems: 'center', paddingVertical: 24, gap: 10 },
+  emptyText: { color: colors.muted, fontSize: 14 },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.35)',
+    justifyContent: 'center',
+    padding: 20,
+  },
+  modalCard: {
+    padding: 18,
+    backgroundColor: colors.white,
+    borderRadius: 18,
+    gap: 10,
+  },
+  modalTitle: { fontSize: 18, fontWeight: '800', color: colors.ink },
+  modalActions: { flexDirection: 'row', gap: 10, marginTop: 6 },
+  cancelBtn: {
+    flex: 1,
+    height: 44,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: colors.line,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
 });
