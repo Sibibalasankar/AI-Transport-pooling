@@ -3801,17 +3801,43 @@ dialog::backdrop {
 }
 
 .assistant-panel {
+  position: relative;
   display: flex;
-  width: 360px;
-  max-height: min(540px, calc(100vh - 110px));
+  width: min(440px, calc(100vw - 24px));
+  height: min(600px, calc(100vh - 48px));
   flex-direction: column;
-  margin-bottom: 13px;
+  margin-bottom: 0;
   overflow: hidden;
   background: #fff;
   border: 1px solid #e1e7de;
   border-radius: 16px;
   box-shadow: 0 18px 55px rgb(20 39 27 / 21%);
   animation: chat-enter 180ms ease-out both;
+}
+
+.assistant-resize-handle {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 5;
+  width: 22px;
+  height: 22px;
+  cursor: nwse-resize;
+  background: transparent;
+  border: 0;
+  padding: 0;
+}
+
+.assistant-resize-handle::after {
+  content: "";
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  width: 8px;
+  height: 8px;
+  border-top: 2px solid rgb(255 255 255 / 55%);
+  border-left: 2px solid rgb(255 255 255 / 55%);
+  border-top-left-radius: 2px;
 }
 
 .assistant-header {
@@ -3865,13 +3891,127 @@ dialog::backdrop {
 
 .assistant-messages {
   display: flex;
-  min-height: 180px;
+  flex: 1;
+  min-height: 0;
   flex-direction: column;
   gap: 10px;
   padding: 14px;
   overflow-y: auto;
   background: #f7f8f4;
   overscroll-behavior: contain;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.assistant-messages::-webkit-scrollbar {
+  display: none;
+}
+
+.assistant-header-btn {
+  height: 30px;
+  padding: 0 9px;
+  border: 1px solid rgb(255 255 255 / 24%);
+  background: rgb(255 255 255 / 12%);
+  color: var(--white);
+  border-radius: 8px;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.assistant-header-btn:hover {
+  background: rgb(255 255 255 / 22%);
+}
+
+.assistant-history-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  background: var(--white);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+
+.assistant-history-item--active {
+  border-color: var(--green);
+  background: var(--green-pale);
+}
+
+.assistant-history-main {
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+  border: 0;
+  background: transparent;
+  padding: 0;
+  cursor: pointer;
+  display: grid;
+  gap: 3px;
+}
+
+.assistant-history-main strong {
+  font-size: 13px;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.assistant-history-main span {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.assistant-history-del {
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 17px;
+  cursor: pointer;
+  padding: 2px 6px;
+}
+
+.assistant-history-del:hover {
+  color: #a94e3b;
+}
+
+.assistant-typing-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 2px;
+}
+
+.assistant-typing-dots span {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--green);
+  opacity: 0.35;
+  animation: assistant-typing-bounce 1.2s infinite ease-in-out;
+}
+
+.assistant-typing-dots span:nth-child(2) {
+  animation-delay: 0.2s;
+}
+
+.assistant-typing-dots span:nth-child(3) {
+  animation-delay: 0.4s;
+}
+
+@keyframes assistant-typing-bounce {
+  0%,
+  80%,
+  100% {
+    opacity: 0.3;
+    transform: translateY(0);
+  }
+  40% {
+    opacity: 1;
+    transform: translateY(-4px);
+  }
 }
 
 .assistant-message {
@@ -3898,8 +4038,9 @@ dialog::backdrop {
 
 .assistant-message p {
   margin: 0;
-  font-size: 11px;
+  font-size: 12.5px;
   line-height: 1.55;
+  white-space: pre-line;
   overflow-wrap: anywhere;
 }
 

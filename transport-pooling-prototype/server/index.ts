@@ -6,7 +6,14 @@ import express, {
 import { randomUUID } from "node:crypto";
 import type { Document } from "mongodb";
 import { connectToDatabase, closeDatabase } from "./db.js";
+import {
+  answerWithRag,
+  inspectPhotoWithAi,
+  matchJourneysForLoad,
+  suggestTransportPrice,
+} from "./ai.js";
 import type {
+  AiChatMessage,
   AppNotification,
   Booking,
   BookingStatus,
@@ -414,6 +421,105 @@ app.get("/api/dashboard", async (_req, res) => {
   res.json(await getDashboardAnalytics());
 });
 
+app.post("/api/ai/match", async (req, res) => {
+  const body = objectBody(req);
+  const db = await connectToDatabase();
+  const matches = await matchJourneysForLoad(db, {
+    pickup: typeof body.pickup === "string" ? body.pickup : "",
+    destination: typeof body.destination === "string" ? body.destination : "",
+    cargoCategory: requiredCategory(body.cargoCategory ?? "vegetables"),
+    weightKg: typeof body.weightKg === "number" && body.weightKg > 0 ? body.weightKg : 100,
+  });
+  res.json({ matches });
+});
+
+app.post("/api/ai/suggest-price", async (req, res) => {
+  const body = objectBody(req);
+  const db = await connectToDatabase();
+  const suggestion = await suggestTransportPrice(db, {
+    pickup: requiredString(body, "pickup"),
+    destination: requiredString(body, "destination"),
+    cargoCategory: requiredCategory(body.cargoCategory ?? "vegetables"),
+    weightKg: requiredNumber(body, "weightKg", 1),
+  });
+  res.json(suggestion);
+});
+
+app.post("/api/ai/chat", async (req, res) => {
+  const body = objectBody(req);
+  const question = requiredString(body, "question", 500);
+  const userId =
+    typeof body.userId === "string" && body.userId.trim()
+      ? body.userId.trim()
+      : "farmer-kavitha";
+  const conversationId =
+    typeof body.conversationId === "string" && body.conversationId.trim()
+      ? body.conversationId.trim()
+      : randomUUID();
+  const db = await connectToDatabase();
+
+  const history = (await db
+    .collection<StoredDocument>("aiChats")
+    .find({ userId, conversationId }, { projection: { _id: 0 } })
+    .sort({ createdAt: 1 })
+    .limit(16)
+    .toArray()) as unknown as AiChatMessage[];
+
+  const reply = await answerWithRag(db, {
+    question,
+    userId,
+    lang: body.lang === "ta" ? "ta" : "en",
+    history: history.map((m) => ({ role: m.role, text: m.text })),
+  });
+
+  const now = Date.now();
+  const userMsg: AiChatMessage = {
+    id: randomUUID(),
+    userId,
+    conversationId,
+    role: "user",
+    text: question,
+    createdAt: new Date(now).toISOString(),
+  };
+  const assistantMsg: AiChatMessage = {
+    id: randomUUID(),
+    userId,
+    conversationId,
+    role: "assistant",
+    text: reply.text,
+    ...(reply.action ? { action: reply.action } : {}),
+    createdAt: new Date(now + 1).toISOString(),
+  };
+
+  await db.collection<StoredDocument>("aiChats").insertMany([
+    { _id: userMsg.id, ...userMsg },
+    { _id: assistantMsg.id, ...assistantMsg },
+  ]);
+
+  res.json({
+    ...reply,
+    conversationId,
+    userMessage: userMsg,
+    assistantMessage: assistantMsg,
+  });
+});
+
+app.delete("/api/ai/chats/:conversationId", async (req, res) => {
+  const conversationId = String(req.params.conversationId);
+  const db = await connectToDatabase();
+  await db
+    .collection<StoredDocument>("aiChats")
+    .deleteMany({ conversationId });
+  res.json({ deleted: true, conversationId });
+});
+
+app.post("/api/ai/inspect-photo", async (req, res) => {
+  const body = objectBody(req);
+  const imageDataUrl = requiredString(body, "imageDataUrl", 1_500_000);
+  const kind = body.kind === "produce" ? "produce" : "vehicle";
+  res.json(await inspectPhotoWithAi({ imageDataUrl, kind }));
+});
+
 app.get("/api/bootstrap", async (_req, res) => {
   const db = await connectToDatabase();
   const [
@@ -427,6 +533,7 @@ app.get("/api/bootstrap", async (_req, res) => {
     trackingUpdates,
     notifications,
     messages,
+    aiChats,
     dashboard,
   ] = await Promise.all([
     getDocument<Farmer>("farmers", "farmer-kavitha"),
@@ -449,6 +556,12 @@ app.get("/api/bootstrap", async (_req, res) => {
       .sort({ createdAt: 1 })
       .limit(500)
       .toArray() as unknown as Promise<DirectMessage[]>,
+    db
+      .collection<StoredDocument>("aiChats")
+      .find({}, { projection: { _id: 0 } })
+      .sort({ createdAt: 1 })
+      .limit(500)
+      .toArray() as unknown as Promise<AiChatMessage[]>,
     getDashboardAnalytics(),
   ]);
 
@@ -473,6 +586,7 @@ app.get("/api/bootstrap", async (_req, res) => {
     trackingUpdates,
     notifications,
     messages,
+    aiChats,
     dashboard,
   });
 });

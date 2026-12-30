@@ -10,6 +10,7 @@ import {
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import type {
+  AiChatMessage,
   AppNotification,
   Booking,
   BookingStatus,
@@ -50,6 +51,7 @@ interface BootstrapData {
   trackingUpdates: TrackingUpdate[];
   notifications: AppNotification[];
   messages: DirectMessage[];
+  aiChats?: AiChatMessage[];
   dashboard?: DashboardAnalytics;
 }
 
@@ -103,6 +105,28 @@ interface FieldfareDataContextValue {
   markAllNotificationsRead: () => Promise<void>;
   deleteNotification: (id: string) => Promise<void>;
   sendMessage: (recipientId: string, text: string) => Promise<void>;
+  aiChat: (
+    question: string,
+    lang: 'en' | 'ta',
+    conversationId?: string,
+  ) => Promise<{
+    text: string;
+    conversationId?: string;
+    action?: { label: string; path: string };
+  }>;
+  deleteAiConversation: (conversationId: string) => Promise<void>;
+  aiSuggestPrice: (input: {
+    pickup: string;
+    destination: string;
+    cargoCategory: string;
+    weightKg: number;
+  }) => Promise<{ recommendedPrice: number; reasoning: string }>;
+  aiMatch: (input: {
+    pickup: string;
+    destination: string;
+    cargoCategory: string;
+    weightKg: number;
+  }) => Promise<Array<{ journeyId: string; score: number; reasons: string[] }>>;
   refresh: () => Promise<void>;
 }
 
@@ -425,6 +449,44 @@ export function FieldfareDataProvider({ children }: { children: ReactNode }) {
             }),
           });
           await refresh();
+        },
+        aiChat: async (question, lang, conversationId) => {
+          const reply = await request<{
+            text: string;
+            conversationId?: string;
+            action?: { label: string; path: string };
+          }>('/ai/chat', {
+            method: 'POST',
+            body: JSON.stringify({
+              question,
+              userId: activeUserId,
+              lang,
+              conversationId,
+            }),
+          });
+          await refresh();
+          return reply;
+        },
+        deleteAiConversation: async (conversationId) => {
+          await request(`/ai/chats/${encodeURIComponent(conversationId)}`, {
+            method: 'DELETE',
+          });
+          await refresh();
+        },
+        aiSuggestPrice: async (input) => {
+          return request('/ai/suggest-price', {
+            method: 'POST',
+            body: JSON.stringify(input),
+          });
+        },
+        aiMatch: async (input) => {
+          const res = await request<{
+            matches: Array<{ journeyId: string; score: number; reasons: string[] }>;
+          }>('/ai/match', {
+            method: 'POST',
+            body: JSON.stringify(input),
+          });
+          return res.matches;
         },
       }}
     >
