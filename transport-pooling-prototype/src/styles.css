@@ -891,6 +891,16 @@ dialog::backdrop {
   background: var(--green);
 }
 
+.auth-form .role-switcher {
+  display: flex;
+  width: 100%;
+}
+
+.auth-form .role-switch-btn {
+  flex: 1;
+  min-height: 36px;
+}
+
 .role-action-row {
   display: flex;
   flex-wrap: wrap;
