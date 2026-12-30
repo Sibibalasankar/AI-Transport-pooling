@@ -22,7 +22,7 @@ export const translations: Record<Language, Record<string, string>> = {
     "topbar.farmerWorkspace": "Farmer workspace",
     "topbar.driverWorkspace": "Driver workspace",
     "topbar.signOut": "Sign out",
-    "footer.connected": "Fieldfare · Connected to MongoDB",
+    "footer.connected": "Fieldfare · Good journeys, shared",
 
     // Landing & Login
     "landing.why": "Why Fieldfare",
@@ -36,6 +36,11 @@ export const translations: Record<Language, Record<string, string>> = {
     "landing.getStarted": "Get started",
     "landing.seeHow": "See how it works",
     "landing.trust": "Designed around farmers and local journeys",
+    "apk.badge": "Android App",
+    "apk.hookTitle": "Take Fieldfare to the field.",
+    "apk.hookCopy": "Book shared rides, track produce live, and message drivers right from your phone.",
+    "apk.downloadBtn": "Download APK",
+    "apk.miniCopy": "Manage loads & trips on the go",
     "login.access": "Farmer & provider access",
     "login.welcome": "Welcome back",
     "login.verifyTitle": "Verify your number",
@@ -217,7 +222,7 @@ export const translations: Record<Language, Record<string, string>> = {
     "topbar.farmerWorkspace": "விவசாயி பணியிடம்",
     "topbar.driverWorkspace": "ஓட்டுநர் பணியிடம்",
     "topbar.signOut": "வெளியேறு",
-    "footer.connected": "Fieldfare · MongoDB உடன் இணைக்கப்பட்டது",
+    "footer.connected": "Fieldfare · நல்ல பயணங்கள், பகிரப்பட்டவை",
 
     // Landing & Login
     "landing.why": "ஏன் Fieldfare",
@@ -231,6 +236,11 @@ export const translations: Record<Language, Record<string, string>> = {
     "landing.getStarted": "தொடங்குங்கள்",
     "landing.seeHow": "எப்படி செயல்படுகிறது",
     "landing.trust": "விவசாயிகள் மற்றும் உள்ளூர் பயணங்களுக்காக வடிவமைக்கப்பட்டது",
+    "apk.badge": "ஆண்ட்ராய்டு செயலி",
+    "apk.hookTitle": "உங்கள் கையில் Fieldfare.",
+    "apk.hookCopy": "பயணங்களை முன்பதிவு செய்யவும், சரக்கை கண்காணிக்கவும், ஓட்டுநர்களுடன் பேசவும்.",
+    "apk.downloadBtn": "APK பதிவிறக்கு",
+    "apk.miniCopy": "பயணங்களை எங்கிருந்தும் நிர்வகிக்கவும்",
     "login.access": "விவசாயி & ஓட்டுநர் அணுகல்",
     "login.welcome": "மீண்டும் வருக",
     "login.verifyTitle": "உங்கள் எண்ணை சரிபார்க்கவும்",

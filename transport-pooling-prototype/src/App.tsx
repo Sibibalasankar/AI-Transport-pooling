@@ -1,4 +1,4 @@
-import { lazy, Suspense } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import {
   BrowserRouter,
   Navigate,
@@ -74,16 +74,60 @@ function BrandMark() {
 function AppLayout() {
   const { activeRole } = usePrototypeData();
   const { t } = useLanguage();
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const navigation =
     activeRole === "farmer" ? farmerNavigation : driverNavigation;
+
+  useEffect(() => {
+    if (!mobileMenuOpen) return;
+    function onKey(event: KeyboardEvent) {
+      if (event.key === "Escape") setMobileMenuOpen(false);
+    }
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [mobileMenuOpen]);
 
   return (
     <>
       <header className="topbar">
-        <NavLink className="brand" to="/" aria-label="Fieldfare home">
-          <BrandMark />
-          {t("brand.name")}
-        </NavLink>
+        <div className="topbar-left">
+          <button
+            aria-expanded={mobileMenuOpen}
+            aria-label="Toggle navigation menu"
+            className="mobile-menu-btn"
+            onClick={() => setMobileMenuOpen((open) => !open)}
+            type="button"
+          >
+            <svg
+              aria-hidden="true"
+              fill="none"
+              height="20"
+              stroke="currentColor"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              strokeWidth="2"
+              viewBox="0 0 24 24"
+              width="20"
+            >
+              {mobileMenuOpen ? (
+                <>
+                  <path d="M18 6 6 18" />
+                  <path d="m6 6 12 12" />
+                </>
+              ) : (
+                <>
+                  <path d="M4 6h16" />
+                  <path d="M4 12h16" />
+                  <path d="M4 18h16" />
+                </>
+              )}
+            </svg>
+          </button>
+          <NavLink className="brand" to="/" aria-label="Fieldfare home">
+            <BrandMark />
+            {t("brand.name")}
+          </NavLink>
+        </div>
         <div className="topbar-account">
           <NotificationBell />
           <ProfileMenu />
@@ -91,7 +135,14 @@ function AppLayout() {
       </header>
 
       <div className="workspace">
-        <aside className="sidebar">
+        {mobileMenuOpen && (
+          <div
+            aria-hidden="true"
+            className="sidebar-backdrop"
+            onClick={() => setMobileMenuOpen(false)}
+          />
+        )}
+        <aside className={`sidebar${mobileMenuOpen ? " sidebar--open" : ""}`}>
           <p className="sidebar-label">{t("sidebar.workspace")}</p>
           <nav className="side-nav" aria-label="Workspace navigation">
             {navigation.map((item) => (
@@ -99,6 +150,7 @@ function AppLayout() {
                 key={item.to}
                 to={item.to}
                 end={item.end}
+                onClick={() => setMobileMenuOpen(false)}
                 className={({ isActive }) =>
                   `side-link${isActive ? " side-link--active" : ""}`
                 }
@@ -116,6 +168,19 @@ function AppLayout() {
             </span>
             <strong>{t("sidebar.needHand")}</strong>
             <span>{t("sidebar.supportCopy")}</span>
+          </div>
+          <div className="apk-sidebar-card">
+            <span className="apk-badge">{t("apk.badge")}</span>
+            <strong>{t("apk.hookTitle")}</strong>
+            <span>{t("apk.miniCopy")}</span>
+            <a
+              className="apk-download-btn"
+              download="Fieldfare.apk"
+              href="https://github.com/Sibibalasankar/AI-Transport-pooling/releases/latest/download/Fieldfare.apk"
+              rel="noopener noreferrer"
+            >
+              {t("apk.downloadBtn")}
+            </a>
           </div>
           <p className="sidebar-version">Fieldfare · v0.1</p>
         </aside>

@@ -338,7 +338,7 @@ export default function DashboardPage() {
           </section>
         </div>
         <p className="prototype-note">
-          Driver overview values are loaded directly from MongoDB.
+          Overview values are calculated from the saved Fieldfare records.
         </p>
       </div>
     );

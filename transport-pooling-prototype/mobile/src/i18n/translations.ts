@@ -22,7 +22,7 @@ export const translations: Record<Language, Record<string, string>> = {
     "topbar.farmerWorkspace": "Farmer workspace",
     "topbar.driverWorkspace": "Driver workspace",
     "topbar.signOut": "Sign out",
-    "footer.connected": "Fieldfare · Connected to MongoDB",
+    "footer.connected": "Fieldfare · Good journeys, shared",
 
     // Landing & Login
     "landing.why": "Why Fieldfare",
@@ -217,7 +217,7 @@ export const translations: Record<Language, Record<string, string>> = {
     "topbar.farmerWorkspace": "விவசாயி பணியிடம்",
     "topbar.driverWorkspace": "ஓட்டுநர் பணியிடம்",
     "topbar.signOut": "வெளியேறு",
-    "footer.connected": "Fieldfare · MongoDB உடன் இணைக்கப்பட்டது",
+    "footer.connected": "Fieldfare · நல்ல பயணங்கள், பகிரப்பட்டவை",
 
     // Landing & Login
     "landing.why": "ஏன் Fieldfare",

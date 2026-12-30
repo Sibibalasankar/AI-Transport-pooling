@@ -115,10 +115,7 @@ function resolveApiBaseUrl(): string {
     (Constants as unknown as { manifest2?: { extra?: { expoGo?: { debuggerHost?: string } } } })
       .manifest2?.extra?.expoGo?.debuggerHost;
   const host = hostUri?.split(':')[0];
-  if (host) {
-    return `http://${host}:3001/api`;
-  }
-  return 'http://localhost:3001/api';
+  return host ? `http://${host}:3001/api` : 'http://localhost:3001/api';
 }
 
 const FieldfareDataContext = createContext<FieldfareDataContextValue | null>(null);
