@@ -9,7 +9,7 @@ import { colors } from '@/src/theme';
 
 function RoleTabs() {
   const { activeRole } = useFieldfareData();
-  const { t } = useMobileLanguage();
+  const { lang, t } = useMobileLanguage();
 
   return (
     <Tabs
@@ -18,14 +18,19 @@ function RoleTabs() {
         tabBarActiveTintColor: colors.green,
         tabBarInactiveTintColor: colors.muted,
         tabBarStyle: {
-          height: 68,
-          paddingTop: 7,
+          height: 66,
+          paddingTop: 6,
           paddingBottom: 8,
+          paddingHorizontal: 4,
           backgroundColor: colors.white,
           borderTopColor: colors.line,
         },
+        tabBarItemStyle: {
+          minWidth: 0,
+          paddingHorizontal: 2,
+        },
         tabBarLabelStyle: {
-          fontSize: 10,
+          fontSize: lang === 'ta' ? 9 : 10,
           fontWeight: '600',
         },
       }}
@@ -33,12 +38,12 @@ function RoleTabs() {
       <Tabs.Screen
         name="home"
         options={{
-          title: t('nav.overview'),
+          title: lang === 'ta' ? 'முகப்பு' : 'Home',
           tabBarIcon: ({ color }) => (
             <SymbolView
               name={{ ios: 'house.fill', android: 'home', web: 'home' }}
               tintColor={color}
-              size={22}
+              size={20}
             />
           ),
         }}
@@ -46,12 +51,19 @@ function RoleTabs() {
       <Tabs.Screen
         name="find"
         options={{
-          title: activeRole === 'driver' ? t('nav.myRoutes') : t('nav.findTransport'),
+          title:
+            activeRole === 'driver'
+              ? lang === 'ta'
+                ? 'வழி'
+                : 'Routes'
+              : lang === 'ta'
+                ? 'தேடு'
+                : 'Find',
           tabBarIcon: ({ color }) => (
             <SymbolView
               name={{ ios: 'magnifyingglass', android: 'search', web: 'search' }}
               tintColor={color}
-              size={22}
+              size={20}
             />
           ),
         }}
@@ -59,12 +71,19 @@ function RoleTabs() {
       <Tabs.Screen
         name="trips"
         options={{
-          title: activeRole === 'driver' ? t('nav.productsToPick') : t('nav.bookings'),
+          title:
+            activeRole === 'driver'
+              ? lang === 'ta'
+                ? 'பொருட்கள்'
+                : 'Loads'
+              : lang === 'ta'
+                ? 'பயணம்'
+                : 'Trips',
           tabBarIcon: ({ color }) => (
             <SymbolView
               name={{ ios: 'shippingbox.fill', android: 'inventory_2', web: 'inventory_2' }}
               tintColor={color}
-              size={22}
+              size={20}
             />
           ),
         }}
@@ -72,12 +91,12 @@ function RoleTabs() {
       <Tabs.Screen
         name="tracking"
         options={{
-          title: t('nav.tracking'),
+          title: lang === 'ta' ? 'கண்காணி' : 'Track',
           tabBarIcon: ({ color }) => (
             <SymbolView
               name={{ ios: 'location.fill', android: 'my_location', web: 'my_location' }}
               tintColor={color}
-              size={22}
+              size={20}
             />
           ),
         }}
@@ -85,12 +104,12 @@ function RoleTabs() {
       <Tabs.Screen
         name="contacts"
         options={{
-          title: t('nav.contacts'),
+          title: lang === 'ta' ? 'தொடர்பு' : 'Chat',
           tabBarIcon: ({ color }) => (
             <SymbolView
               name={{ ios: 'phone.fill', android: 'call', web: 'call' }}
               tintColor={color}
-              size={22}
+              size={20}
             />
           ),
         }}
@@ -103,7 +122,7 @@ function RoleTabs() {
             <SymbolView
               name={{ ios: 'person.crop.circle', android: 'person', web: 'person' }}
               tintColor={color}
-              size={22}
+              size={20}
             />
           ),
         }}

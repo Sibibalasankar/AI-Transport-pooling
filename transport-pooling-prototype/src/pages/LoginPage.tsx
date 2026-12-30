@@ -347,6 +347,18 @@ export default function LoginPage() {
               </button>
             </div>
           )}
+
+          <div className="apk-login-pill">
+            <span>{t("apk.hookTitle")}</span>
+            <a
+              className="apk-download-btn"
+              download="Fieldfare.apk"
+              href="https://github.com/Sibibalasankar/AI-Transport-pooling/releases/latest/download/Fieldfare.apk"
+              rel="noopener noreferrer"
+            >
+              {t("apk.downloadBtn")}
+            </a>
+          </div>
         </div>
       </section>
     </main>

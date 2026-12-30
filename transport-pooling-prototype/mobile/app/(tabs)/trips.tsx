@@ -347,8 +347,14 @@ export default function TripsScreen() {
 const styles = StyleSheet.create({
   safeArea: { flex: 1, backgroundColor: colors.background },
   content: { padding: 20, paddingBottom: 90, gap: 12 },
-  headerRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  title: { fontSize: 22, fontWeight: '800', color: colors.ink },
+  headerRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: 10,
+  },
+  title: { fontSize: 20, fontWeight: '800', color: colors.ink, flexShrink: 1 },
   addBtn: {
     paddingHorizontal: 12,
     paddingVertical: 8,
