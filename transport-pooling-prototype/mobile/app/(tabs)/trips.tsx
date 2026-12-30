@@ -16,7 +16,7 @@ import JourneyCard from '@/src/components/JourneyCard';
 import { useFieldfareData } from '@/src/data/FieldfareDataContext';
 import { useMobileLanguage } from '@/src/i18n/LanguageContext';
 import { colors } from '@/src/theme';
-import type { LoadRequest } from '../../../src/models';
+import type { Booking, LoadRequest } from '../../../src/models';
 
 export default function TripsScreen() {
   const {
@@ -28,12 +28,19 @@ export default function TripsScreen() {
     updateLoadStatus,
     deleteLoad,
     updateBookingStatus,
+    payBooking,
+    rateBooking,
     deleteBooking,
     aiSuggestPrice,
     aiPoolingPlan,
     showToast,
   } = useFieldfareData();
   const { t } = useMobileLanguage();
+  const [payingBooking, setPayingBooking] = useState<Booking | null>(null);
+  const [payMethod, setPayMethod] = useState<'upi' | 'cash'>('upi');
+  const [ratingBooking, setRatingBooking] = useState<Booking | null>(null);
+  const [ratingStars, setRatingStars] = useState(5);
+  const [ratingReview, setRatingReview] = useState('');
   const [poolingPlans, setPoolingPlans] = useState<
     Array<{
       id: string;
@@ -306,7 +313,60 @@ export default function TripsScreen() {
                     : undefined
                 }
               />
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
+                <Text
+                  style={{
+                    fontSize: 12,
+                    fontWeight: '600',
+                    color: booking.paymentStatus === 'paid' ? colors.greenDark : '#9a5b13',
+                  }}
+                >
+                  {booking.paymentStatus === 'paid'
+                    ? `Paid (${(booking.paymentMethod ?? 'upi').toUpperCase()}) ✓`
+                    : 'Payment pending'}
+                </Text>
+                {booking.deliveryOtp &&
+                (booking.status === 'accepted' || booking.status === 'in_transit') ? (
+                  <Text style={{ fontSize: 12, fontWeight: '700', color: colors.ink }}>
+                    PIN: {booking.deliveryOtp}
+                  </Text>
+                ) : null}
+                {booking.rating ? (
+                  <Text style={{ fontSize: 12, fontWeight: '700', color: colors.ink }}>
+                    {'★'.repeat(booking.rating)} ({booking.rating}/5)
+                  </Text>
+                ) : null}
+              </View>
               <View style={styles.actionRow}>
+                {activeRole === 'farmer' &&
+                booking.paymentStatus !== 'paid' &&
+                (booking.status === 'accepted' ||
+                  booking.status === 'in_transit' ||
+                  booking.status === 'completed') ? (
+                  <Pressable
+                    onPress={() => {
+                      setPayMethod('upi');
+                      setPayingBooking(booking);
+                    }}
+                    style={styles.smallBtn}
+                  >
+                    <Text style={styles.smallBtnText}>Pay ₹{booking.priceEstimate}</Text>
+                  </Pressable>
+                ) : null}
+                {activeRole === 'farmer' &&
+                booking.status === 'completed' &&
+                !booking.rating ? (
+                  <Pressable
+                    onPress={() => {
+                      setRatingStars(5);
+                      setRatingReview('');
+                      setRatingBooking(booking);
+                    }}
+                    style={styles.smallBtn}
+                  >
+                    <Text style={styles.smallBtnText}>Rate trip ★</Text>
+                  </Pressable>
+                ) : null}
                 {booking.status === 'in_transit' ? (
                   <Pressable
                     onPress={() => router.push('/(tabs)/tracking')}
@@ -392,6 +452,134 @@ export default function TripsScreen() {
           );
         })}
       </ScrollView>
+
+      <Modal visible={Boolean(payingBooking)} transparent animationType="slide">
+        <View style={styles.modalBackdrop}>
+          <View style={styles.modalCard}>
+            <Text style={styles.modalTitle}>
+              Pay ₹{payingBooking?.priceEstimate ?? 0}
+            </Text>
+            <View style={{ flexDirection: 'row', gap: 8 }}>
+              <Pressable
+                onPress={() => setPayMethod('upi')}
+                style={[
+                  styles.smallBtn,
+                  payMethod === 'upi' && { backgroundColor: colors.greenDark },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.smallBtnText,
+                    payMethod === 'upi' && { color: '#fff' },
+                  ]}
+                >
+                  UPI
+                </Text>
+              </Pressable>
+              <Pressable
+                onPress={() => setPayMethod('cash')}
+                style={[
+                  styles.smallBtn,
+                  payMethod === 'cash' && { backgroundColor: colors.greenDark },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.smallBtnText,
+                    payMethod === 'cash' && { color: '#fff' },
+                  ]}
+                >
+                  Cash
+                </Text>
+              </Pressable>
+            </View>
+            {payMethod === 'upi' ? (
+              <Text style={{ fontSize: 13, color: colors.muted }}>
+                UPI ID: fieldfare-pool@upi
+              </Text>
+            ) : null}
+            <View style={styles.modalActions}>
+              <Pressable
+                onPress={() => setPayingBooking(null)}
+                style={styles.cancelBtn}
+              >
+                <Text>{t('action.cancel')}</Text>
+              </Pressable>
+              <View style={{ flex: 1 }}>
+                <FieldfareButton
+                  label="Confirm payment"
+                  onPress={() => {
+                    if (!payingBooking) return;
+                    void payBooking(payingBooking.id, payMethod)
+                      .then(() => {
+                        showToast('Payment recorded.', 'success');
+                        setPayingBooking(null);
+                      })
+                      .catch((e) => showToast(e.message, 'error'));
+                  }}
+                />
+              </View>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      <Modal visible={Boolean(ratingBooking)} transparent animationType="slide">
+        <View style={styles.modalBackdrop}>
+          <View style={styles.modalCard}>
+            <Text style={styles.modalTitle}>Rate completed trip</Text>
+            <View style={{ flexDirection: 'row', gap: 8 }}>
+              {[1, 2, 3, 4, 5].map((star) => (
+                <Pressable
+                  key={star}
+                  onPress={() => setRatingStars(star)}
+                  style={[
+                    styles.smallBtn,
+                    ratingStars >= star && { backgroundColor: colors.greenDark },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.smallBtnText,
+                      ratingStars >= star && { color: '#fff' },
+                    ]}
+                  >
+                    {star}★
+                  </Text>
+                </Pressable>
+              ))}
+            </View>
+            <TextInput
+              placeholder="Short review (optional)"
+              value={ratingReview}
+              onChangeText={setRatingReview}
+              style={styles.input}
+            />
+            <View style={styles.modalActions}>
+              <Pressable
+                onPress={() => setRatingBooking(null)}
+                style={styles.cancelBtn}
+              >
+                <Text>{t('action.cancel')}</Text>
+              </Pressable>
+              <View style={{ flex: 1 }}>
+                <FieldfareButton
+                  label="Submit rating"
+                  onPress={() => {
+                    if (!ratingBooking) return;
+                    void rateBooking(ratingBooking.id, ratingStars, ratingReview)
+                      .then(() => {
+                        showToast('Thank you for rating!', 'success');
+                        setRatingBooking(null);
+                      })
+                      .catch((e) => showToast(e.message, 'error'));
+                  }}
+                />
+              </View>
+            </View>
+          </View>
+        </View>
+      </Modal>
 
       <Modal visible={showLoadModal} transparent animationType="slide">
         <View style={styles.modalBackdrop}>

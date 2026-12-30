@@ -3,9 +3,15 @@ import express, {
   type ErrorRequestHandler,
   type Request,
 } from "express";
-import { randomUUID } from "node:crypto";
+import { randomInt, randomUUID } from "node:crypto";
 import type { Document } from "mongodb";
 import { connectToDatabase, closeDatabase } from "./db.js";
+import {
+  getRedisClient,
+  redisDel,
+  redisGetJson,
+  redisSetJson,
+} from "./redis.js";
 import {
   answerWithRag,
   checkDelayRisks,
@@ -421,6 +427,130 @@ app.post("/api/auth/login", async (req, res) => {
   res.json({ user: matchedUser });
 });
 
+app.post("/api/auth/request-otp", async (req, res) => {
+  const body = objectBody(req);
+  const phone = normalizePhone(requiredString(body, "phone", 30));
+  if (phone.length !== 10) {
+    throw Object.assign(new Error("Enter a valid 10-digit mobile number."), {
+      status: 400,
+    });
+  }
+
+  const users = await getDocuments<User>("users");
+  const matchedUser = users.find(
+    (user) => normalizePhone(user.phone) === phone,
+  );
+  if (!matchedUser) {
+    throw Object.assign(
+      new Error(`No registered account found for +91 ${phone}.`),
+      { status: 404 },
+    );
+  }
+
+  const code = String(randomInt(100_000, 1_000_000));
+  await redisSetJson(
+    `otp:${phone}`,
+    { code, attempts: 0, userId: matchedUser.id },
+    300,
+  );
+
+  let smsDelivered = false;
+  const fast2SmsKey = process.env.FAST2SMS_API_KEY?.trim();
+  if (fast2SmsKey) {
+    try {
+      const smsRes = await fetch("https://www.fast2sms.com/dev/bulkV2", {
+        method: "POST",
+        headers: {
+          authorization: fast2SmsKey,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          route: "otp",
+          variables_values: code,
+          numbers: phone,
+        }),
+      });
+      smsDelivered = smsRes.ok;
+    } catch {
+      smsDelivered = false;
+    }
+  }
+
+  console.info(`[Fieldfare Auth] OTP for +91 ${phone}: ${code} (Redis TTL 300s)`);
+  res.json({
+    sent: true,
+    expiresInSeconds: 300,
+    smsDelivered,
+    ...(smsDelivered ? {} : { devOtp: code }),
+  });
+});
+
+app.post("/api/auth/verify-otp", async (req, res) => {
+  const body = objectBody(req);
+  const phone = normalizePhone(requiredString(body, "phone", 30));
+  const otp = requiredString(body, "otp", 10).trim();
+  if (phone.length !== 10 || !/^\d{6}$/.test(otp)) {
+    throw Object.assign(new Error("Enter a valid 10-digit phone and 6-digit OTP."), {
+      status: 400,
+    });
+  }
+
+  const record = await redisGetJson<{
+    code: string;
+    attempts: number;
+    userId: string;
+  }>(`otp:${phone}`);
+  if (!record) {
+    throw Object.assign(new Error("OTP expired or not requested. Request a new OTP."), {
+      status: 401,
+    });
+  }
+
+  if (record.attempts >= 5) {
+    await redisDel(`otp:${phone}`);
+    throw Object.assign(new Error("Too many invalid attempts. Request a new OTP."), {
+      status: 429,
+    });
+  }
+
+  if (record.code !== otp) {
+    await redisSetJson(
+      `otp:${phone}`,
+      { ...record, attempts: record.attempts + 1 },
+      300,
+    );
+    throw Object.assign(new Error("Incorrect OTP. Please try again."), {
+      status: 401,
+    });
+  }
+
+  await redisDel(`otp:${phone}`);
+  const user = await getDocument<User>("users", record.userId);
+  if (!user) {
+    throw Object.assign(new Error("Account not found."), { status: 404 });
+  }
+
+  const sessionToken = randomUUID();
+  await redisSetJson(
+    `session:${sessionToken}`,
+    { userId: user.id, role: user.role, phone },
+    604_800,
+  );
+  res.json({ user, sessionToken });
+});
+
+app.post("/api/auth/logout", async (req, res) => {
+  const body = isRecord(req.body) ? req.body : {};
+  const token =
+    typeof body.sessionToken === "string"
+      ? body.sessionToken.trim()
+      : req.headers.authorization?.replace(/^Bearer\s+/i, "").trim();
+  if (token) {
+    await redisDel(`session:${token}`);
+  }
+  res.json({ loggedOut: true });
+});
+
 app.get("/api/dashboard", async (_req, res) => {
   res.json(await getDashboardAnalytics());
 });
@@ -540,13 +670,29 @@ app.get("/api/ai/insights", async (req, res) => {
   const userId =
     typeof req.query.userId === "string" ? req.query.userId : undefined;
   const lang = req.query.lang === "ta" ? "ta" : "en";
+  const cacheKey = `ai:insights:${role}:${lang}`;
+  const cached = await redisGetJson<unknown>(cacheKey);
+  if (cached) {
+    res.json(cached);
+    return;
+  }
   const db = await connectToDatabase();
-  res.json(await getAiDashboardInsights(db, { role, userId, lang }));
+  const result = await getAiDashboardInsights(db, { role, userId, lang });
+  await redisSetJson(cacheKey, result, 60);
+  res.json(result);
 });
 
 app.get("/api/ai/delay-alerts", async (_req, res) => {
+  const cacheKey = "ai:delay-alerts";
+  const cached = await redisGetJson<unknown>(cacheKey);
+  if (cached) {
+    res.json(cached);
+    return;
+  }
   const db = await connectToDatabase();
-  res.json(await checkDelayRisks(db));
+  const result = await checkDelayRisks(db);
+  await redisSetJson(cacheKey, result, 30);
+  res.json(result);
 });
 
 app.post("/api/ai/transcribe", async (req, res) => {
@@ -844,6 +990,8 @@ app.post("/api/bookings", async (req, res) => {
     priceEstimate: scaledPrice,
     status: "requested",
     requestedAt: new Date().toISOString(),
+    paymentStatus: "pending",
+    deliveryOtp: String(Math.floor(1000 + Math.random() * 9000)),
   };
   await db.collection<StoredDocument>("bookings").insertOne({ _id: booking.id, ...booking });
   await createNotifications([journey.driverId], {
@@ -853,6 +1001,65 @@ app.post("/api/bookings", async (req, res) => {
     linkPath: "/bookings",
   });
   res.status(201).json(booking);
+});
+
+app.post("/api/bookings/:id/pay", async (req, res) => {
+  const bookingId = String(req.params.id);
+  const body = objectBody(req);
+  const method = body.method === "cash" ? "cash" : "upi";
+  const booking = await getDocument<Booking>("bookings", bookingId);
+  if (!booking) {
+    throw Object.assign(new Error("Booking was not found."), { status: 404 });
+  }
+  const paidAt = new Date().toISOString();
+  const db = await connectToDatabase();
+  await db.collection<StoredDocument>("bookings").updateOne(
+    { _id: bookingId },
+    { $set: { paymentStatus: "paid", paymentMethod: method, paidAt } },
+  );
+  const journey = await getDocument<Journey>("journeys", booking.journeyId);
+  if (journey) {
+    await createNotifications([journey.driverId], {
+      title: "Payment received",
+      message: `₹${booking.priceEstimate} marked paid (${method.toUpperCase()}) for ${journey.route[0]} → ${journey.route[journey.route.length - 1]}`,
+      category: "booking",
+      linkPath: "/bookings",
+    });
+  }
+  res.json(await getDocument<Booking>("bookings", bookingId));
+});
+
+app.post("/api/bookings/:id/rate", async (req, res) => {
+  const bookingId = String(req.params.id);
+  const body = objectBody(req);
+  const rating = Math.min(5, Math.max(1, requiredNumber(body, "rating", 1)));
+  const review = typeof body.review === "string" ? body.review.trim().slice(0, 300) : "";
+  const booking = await getDocument<Booking>("bookings", bookingId);
+  if (!booking) {
+    throw Object.assign(new Error("Booking was not found."), { status: 404 });
+  }
+  const db = await connectToDatabase();
+  await db.collection<StoredDocument>("bookings").updateOne(
+    { _id: bookingId },
+    { $set: { rating, ...(review ? { review } : {}) } },
+  );
+  // Update journey average rating
+  const journeyBookings = (await db
+    .collection<StoredDocument>("bookings")
+    .find({ journeyId: booking.journeyId, rating: { $gte: 1 } })
+    .toArray()) as unknown as Booking[];
+  if (journeyBookings.length > 0) {
+    const avg =
+      Math.round(
+        (journeyBookings.reduce((s, b) => s + (b.rating ?? 0), 0) /
+          journeyBookings.length) *
+          10,
+      ) / 10;
+    await db
+      .collection<StoredDocument>("journeys")
+      .updateOne({ _id: booking.journeyId }, { $set: { rating: avg } });
+  }
+  res.json(await getDocument<Booking>("bookings", bookingId));
 });
 
 app.post("/api/journeys", async (req, res) => {
@@ -899,6 +1106,10 @@ app.post("/api/journeys", async (req, res) => {
     });
   }
 
+  const recurringDays = Array.isArray(body.recurringDays)
+    ? body.recurringDays.filter((d): d is string => typeof d === "string" && d.trim().length > 0)
+    : undefined;
+
   const journey: Journey = {
     id: randomUUID(),
     driverId: vehicle.ownerId,
@@ -913,6 +1124,7 @@ app.post("/api/journeys", async (req, res) => {
     status: "open",
     rating: 0,
     completedTrips: 0,
+    ...(recurringDays && recurringDays.length > 0 ? { recurringDays } : {}),
   };
   const db = await connectToDatabase();
   await db.collection<StoredDocument>("journeys").insertOne({ _id: journey.id, ...journey });
@@ -959,6 +1171,10 @@ app.post("/api/vehicles", async (req, res) => {
       : "farmer-kavitha";
 
   const photoUrl = optionalPhotoUrl(body);
+  const rcNumber =
+    typeof body.rcNumber === "string" && body.rcNumber.trim()
+      ? body.rcNumber.trim().toUpperCase()
+      : undefined;
 
   const vehicle: Vehicle = {
     id: randomUUID(),
@@ -968,7 +1184,8 @@ app.post("/api/vehicles", async (req, res) => {
     payloadKg: requiredNumber(body, "payloadKg", 1),
     cargoCategories: cargoValue as CargoCategory[],
     features: (featuresValue as string[]).map((feature) => feature.trim()).filter(Boolean),
-    verified: false,
+    verified: Boolean(rcNumber),
+    ...(rcNumber ? { rcNumber } : {}),
     status: "active",
     ...(photoUrl ? { photoUrl } : {}),
   };
@@ -1405,6 +1622,11 @@ app.patch("/api/journeys/:id", async (req, res) => {
   if ("priceEstimate" in body) {
     updates.priceEstimate = requiredNumber(body, "priceEstimate", 0);
   }
+  if ("recurringDays" in body && Array.isArray(body.recurringDays)) {
+    updates.recurringDays = body.recurringDays.filter(
+      (d): d is string => typeof d === "string" && d.trim().length > 0,
+    );
+  }
 
   if (Object.keys(updates).length === 0) {
     throw Object.assign(new Error("No valid journey updates provided."), {
@@ -1455,6 +1677,27 @@ app.patch("/api/journeys/:id", async (req, res) => {
       category: "journey",
       linkPath: "/bookings",
     });
+    if (nextJourneyStatus === "completed") {
+      const origin = existing.route[0]?.toLowerCase() ?? "";
+      const dest = existing.route[existing.route.length - 1]?.toLowerCase() ?? "";
+      const openLoads = (await db
+        .collection<StoredDocument>("loadRequests")
+        .find({ status: "open" })
+        .toArray()) as unknown as LoadRequest[];
+      const returnLoads = openLoads.filter(
+        (l) =>
+          l.pickup.toLowerCase().includes(dest) ||
+          l.destination.toLowerCase().includes(origin),
+      );
+      if (returnLoads.length > 0) {
+        await createNotifications([existing.driverId], {
+          title: "Return-trip loads available",
+          message: `${returnLoads.length} open load(s) near ${existing.route[existing.route.length - 1]} heading back toward ${existing.route[0]}.`,
+          category: "load",
+          linkPath: "/loads",
+        });
+      }
+    }
   }
 
   res.json(await getDocument<Journey>("journeys", journeyId));
@@ -1479,6 +1722,17 @@ app.delete("/api/journeys/:id", async (req, res) => {
 });
 
 app.patch("/api/vehicles/:id", async (req, res) => {
+  const vehicleId = String(req.params.id);
+  const dbCheck = await connectToDatabase();
+  const inTransitJourney = await dbCheck
+    .collection<StoredDocument>("journeys")
+    .findOne({ vehicleId, status: "in_transit" });
+  if (inTransitJourney) {
+    throw Object.assign(
+      new Error("Cannot edit a vehicle while it is in transit."),
+      { status: 409 },
+    );
+  }
   const body = objectBody(req);
   const updates: Record<string, unknown> = {};
 
@@ -1537,6 +1791,11 @@ app.patch("/api/vehicles/:id", async (req, res) => {
   if (photoUrl !== undefined) {
     updates.photoUrl = photoUrl;
   }
+  if ("rcNumber" in body && typeof body.rcNumber === "string") {
+    const rc = body.rcNumber.trim().toUpperCase();
+    updates.rcNumber = rc;
+    updates.verified = rc.length >= 6;
+  }
 
   if (Object.keys(updates).length === 0) {
     throw Object.assign(new Error("No valid vehicle updates provided."), {
@@ -1544,7 +1803,6 @@ app.patch("/api/vehicles/:id", async (req, res) => {
     });
   }
 
-  const vehicleId = String(req.params.id);
   const existing = await getDocument<Vehicle>("vehicles", vehicleId);
   if (!existing) {
     throw Object.assign(new Error("Vehicle was not found."), { status: 404 });
@@ -1636,6 +1894,7 @@ app.use(errorHandler);
 
 const server = app.listen(port, "0.0.0.0", () => {
   console.info(`Fieldfare API listening on port ${port}.`);
+  getRedisClient();
 });
 
 async function shutdown(): Promise<void> {

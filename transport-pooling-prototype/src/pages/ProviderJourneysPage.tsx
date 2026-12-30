@@ -84,6 +84,11 @@ export default function ProviderJourneysPage() {
       return;
     }
 
+    const recurringDays = String(data.get("recurringDays") ?? "")
+      .split(",")
+      .map((d) => d.trim())
+      .filter(Boolean);
+
     const payload = {
       vehicleId: String(data.get("vehicleId")),
       route: [origin, ...stops, destination],
@@ -92,6 +97,7 @@ export default function ProviderJourneysPage() {
       capacityKg,
       cargoCategories: [cargoCategory],
       priceEstimate: Number(data.get("priceEstimate")),
+      ...(recurringDays.length > 0 ? { recurringDays } : {}),
     };
 
     try {
@@ -292,6 +298,17 @@ export default function ProviderJourneysPage() {
                 name="departureTime"
                 type="time"
                 required
+              />
+            </div>
+            <div className="field form-field-wide">
+              <label htmlFor="journey-recurring">
+                Recurring days (optional, comma-separated)
+              </label>
+              <input
+                defaultValue={editingJourney?.recurringDays?.join(", ") ?? ""}
+                id="journey-recurring"
+                name="recurringDays"
+                placeholder="e.g. Mon, Thu"
               />
             </div>
             <p className="form-owner">

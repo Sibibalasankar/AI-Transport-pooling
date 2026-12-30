@@ -4798,6 +4798,20 @@ dialog::backdrop {
   gap: 14px;
 }
 
+.ai-match-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  font-size: 12.5px;
+  font-weight: 700;
+  line-height: 1.2;
+  background: #e8f3e8;
+  color: #234d30;
+  white-space: nowrap;
+}
+
 /* Developer Docs Page */
 .docs-public-page .docs-shell {
   width: min(1180px, calc(100% - 40px));

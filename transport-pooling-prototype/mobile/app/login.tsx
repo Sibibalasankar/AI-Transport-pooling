@@ -16,8 +16,9 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import FieldfareBrand from '@/src/components/FieldfareBrand';
 import FieldfareButton from '@/src/components/FieldfareButton';
 import {
-  authenticateMobileUser,
   registerMobileUser,
+  requestMobileOtp,
+  verifyMobileOtp,
 } from '@/src/data/FieldfareDataContext';
 import { useMobileLanguage } from '@/src/i18n/LanguageContext';
 import { colors } from '@/src/theme';
@@ -37,36 +38,47 @@ export default function LoginScreen() {
   const [regFarm, setRegFarm] = useState('');
   const [error, setError] = useState('');
 
-  function requestOtp() {
+  async function requestOtp() {
     setError('');
     if (mobile.length !== 10) {
       setError('Enter a valid 10-digit mobile number.');
       return;
     }
 
-    const code = String(Math.floor(100_000 + Math.random() * 900_000));
-    setPendingOtp(code);
-    setOtpRequested(true);
-    setOtp('');
-    setAutoFill(false);
-    console.info(`[Fieldfare] OTP for +91 ${mobile}: ${code}`);
+    setIsVerifying(true);
+    try {
+      const res = await requestMobileOtp(mobile);
+      setPendingOtp(res.devOtp ?? '');
+      setOtpRequested(true);
+      setOtp('');
+      setAutoFill(false);
+      if (res.devOtp) {
+        console.info(`[Fieldfare] OTP for +91 ${mobile}: ${res.devOtp}`);
+      }
+    } catch (reason) {
+      setError(
+        reason instanceof Error ? reason.message : 'Could not send OTP.',
+      );
+    } finally {
+      setIsVerifying(false);
+    }
   }
 
   async function verifyOtp() {
     setError('');
-    if (otp !== pendingOtp) {
-      setError('That code does not match. Check the console and try again.');
+    if (!/^\d{6}$/.test(otp)) {
+      setError('Enter the 6-digit OTP.');
       return;
     }
     setIsVerifying(true);
     try {
-      await authenticateMobileUser(mobile);
+      await verifyMobileOtp(mobile, otp);
       router.replace('/(tabs)/home');
     } catch (reason) {
       setError(
         reason instanceof Error
           ? reason.message
-          : 'No registered account matches this mobile number.',
+          : 'That code does not match or has expired.',
       );
     } finally {
       setIsVerifying(false);
