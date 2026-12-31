@@ -302,7 +302,7 @@ export default function ProviderJourneysPage() {
             </div>
             <div className="field form-field-wide">
               <label htmlFor="journey-recurring">
-                Recurring days (optional, comma-separated)
+                {t("journeys.recurringDays")}
               </label>
               <input
                 defaultValue={editingJourney?.recurringDays?.join(", ") ?? ""}
@@ -332,7 +332,7 @@ export default function ProviderJourneysPage() {
       )}
 
       <div className="section-title-row">
-        <h2>✨ AI Multi-Stop Pooling Suggestions</h2>
+        <h2>{t("journeys.aiPooling")}</h2>
         <button
           className="button button--quiet"
           disabled={loadingPooling}
@@ -364,7 +364,7 @@ export default function ProviderJourneysPage() {
             }
           }}
         >
-          {loadingPooling ? "Optimizing…" : "Optimize routes"}
+          {loadingPooling ? "Optimizing…" : t("journeys.optimizeRoutes")}
         </button>
       </div>
       {poolingPlans.length > 0 && (

@@ -188,7 +188,7 @@ export default function TrackingPage() {
     updateLoadStatus,
   } = usePrototypeData();
   const { showToast } = useToast();
-  const { t } = useLanguage();
+  const { t, lang } = useLanguage();
 
   const inTransitBookings = bookings.filter(
     (item) => item.status === "in_transit",
@@ -269,7 +269,7 @@ export default function TrackingPage() {
     if (!update?.bookingId) return;
     let active = true;
     const baseUrl = import.meta.env.VITE_API_BASE_URL ?? "";
-    void fetch(`${baseUrl}/api/ai/delay-alerts`)
+    void fetch(`${baseUrl}/api/ai/delay-alerts?lang=${lang}`)
       .then((res) => (res.ok ? res.json() : null))
       .then(
         (
@@ -290,7 +290,7 @@ export default function TrackingPage() {
     return () => {
       active = false;
     };
-  }, [update?.bookingId]);
+  }, [update?.bookingId, lang]);
 
   if (!update || (!booking && !load)) {
     return (
@@ -351,7 +351,7 @@ export default function TrackingPage() {
               }
               title={delayAlert.reason}
             >
-              ✨ ETA Risk: {delayAlert.riskLevel}
+              {t("tracking.etaRisk")}: {delayAlert.riskLevel}
             </span>
           )}
         </div>
@@ -450,7 +450,7 @@ export default function TrackingPage() {
                     showToast("Live GPS stream active.", "success");
                   }}
                 >
-                  {gpsWatchId !== null ? "Stop Live GPS" : "Stream Live GPS"}
+                  {gpsWatchId !== null ? t("tracking.stopGps") : t("tracking.streamGps")}
                 </button>
               </div>
             )}

@@ -4,9 +4,11 @@ import {
   HistoryIcon,
   MessageIcon,
   MicIcon,
+  MicOffIcon,
   PlusIcon,
   StopIcon,
   TrashIcon,
+  WaveformIcon,
 } from "./ActionIcons";
 import { usePrototypeData } from "../data/PrototypeDataContext";
 import { useLanguage } from "../i18n/LanguageContext";
@@ -72,7 +74,7 @@ function assistantReply(
 export default function AssistantChat() {
   const navigate = useNavigate();
   const data = usePrototypeData();
-  const { lang } = useLanguage();
+  const { lang, t } = useLanguage();
   const { showToast } = useToast();
   const [isOpen, setIsOpen] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
@@ -80,6 +82,15 @@ export default function AssistantChat() {
   const [isThinking, setIsThinking] = useState(false);
   const [isListening, setIsListening] = useState(false);
   const [isTranscribing, setIsTranscribing] = useState(false);
+  const [liveTalkOpen, setLiveTalkOpen] = useState(false);
+  const [liveMicMuted, setLiveMicMuted] = useState(false);
+  const [livePhase, setLivePhase] = useState<
+    "idle" | "listening" | "transcribing" | "thinking" | "speaking"
+  >("idle");
+  const [liveCaption, setLiveCaption] = useState("");
+  const [waveLevels, setWaveLevels] = useState<number[]>([
+    0.25, 0.4, 0.6, 0.8, 0.6, 0.4, 0.25,
+  ]);
   const [executedDraftIds, setExecutedDraftIds] = useState<string[]>([]);
   const [pendingUserMsg, setPendingUserMsg] = useState<ChatMessage | null>(null);
   const [panelSize, setPanelSize] = useState<{ width: number; height: number } | null>(null);
@@ -88,6 +99,22 @@ export default function AssistantChat() {
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const audioChunksRef = useRef<Blob[]>([]);
   const mediaStreamRef = useRef<MediaStream | null>(null);
+  const audioCtxRef = useRef<AudioContext | null>(null);
+  const rafRef = useRef<number | null>(null);
+  const liveTalkRef = useRef(false);
+  const liveMicMutedRef = useRef(false);
+
+  function stopWaveMonitor() {
+    if (rafRef.current !== null) {
+      cancelAnimationFrame(rafRef.current);
+      rafRef.current = null;
+    }
+    if (audioCtxRef.current) {
+      void audioCtxRef.current.close().catch(() => {});
+      audioCtxRef.current = null;
+    }
+    setWaveLevels([0.25, 0.4, 0.6, 0.8, 0.6, 0.4, 0.25]);
+  }
 
   function stopVoiceInput() {
     setIsListening(false);
@@ -101,6 +128,205 @@ export default function AssistantChat() {
     }
     mediaStreamRef.current?.getTracks().forEach((t) => t.stop());
     mediaStreamRef.current = null;
+    stopWaveMonitor();
+  }
+
+  function endLiveTalk() {
+    liveTalkRef.current = false;
+    liveMicMutedRef.current = false;
+    setLiveMicMuted(false);
+    setLiveTalkOpen(false);
+    setLivePhase("idle");
+    setLiveCaption("");
+    stopVoiceInput();
+    if (typeof window !== "undefined" && "speechSynthesis" in window) {
+      window.speechSynthesis.cancel();
+    }
+  }
+
+  async function startLiveListeningTurn() {
+    if (!liveTalkRef.current || liveMicMutedRef.current) return;
+    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
+      showToast("Microphone recording is not supported in this browser.", "error");
+      endLiveTalk();
+      return;
+    }
+
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      if (!liveTalkRef.current) {
+        stream.getTracks().forEach((t) => t.stop());
+        return;
+      }
+      mediaStreamRef.current = stream;
+
+      const mimeType = MediaRecorder.isTypeSupported("audio/webm")
+        ? "audio/webm"
+        : MediaRecorder.isTypeSupported("audio/mp4")
+          ? "audio/mp4"
+          : "";
+      const recorder = mimeType
+        ? new MediaRecorder(stream, { mimeType })
+        : new MediaRecorder(stream);
+      audioChunksRef.current = [];
+
+      // Real-time audio amplitude wave + automatic silence detection (hands-free)
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext?: typeof AudioContext })
+          .webkitAudioContext;
+      if (AudioCtx) {
+        const ctx = new AudioCtx();
+        const source = ctx.createMediaStreamSource(stream);
+        const analyser = ctx.createAnalyser();
+        analyser.fftSize = 32;
+        source.connect(analyser);
+        audioCtxRef.current = ctx;
+        const bins = new Uint8Array(analyser.frequencyBinCount);
+        let heardSpeech = false;
+        let lastSpeechAt = performance.now();
+
+        const tick = () => {
+          if (!liveTalkRef.current) return;
+          analyser.getByteFrequencyData(bins);
+          let sum = 0;
+          for (let i = 0; i < bins.length; i++) sum += bins[i];
+          const avg = sum / Math.max(1, bins.length);
+
+          if (avg > 20) {
+            heardSpeech = true;
+            lastSpeechAt = performance.now();
+          } else if (
+            heardSpeech &&
+            performance.now() - lastSpeechAt > 1300 &&
+            recorder.state === "recording"
+          ) {
+            recorder.stop();
+            return;
+          }
+
+          const next = Array.from({ length: 7 }, (_, idx) => {
+            const val = bins[idx + 1] ?? 0;
+            return Math.max(0.2, Math.min(1, 0.2 + (val / 255) * 0.95));
+          });
+          setWaveLevels(next);
+          rafRef.current = requestAnimationFrame(tick);
+        };
+        rafRef.current = requestAnimationFrame(tick);
+      }
+
+      recorder.ondataavailable = (e) => {
+        if (e.data && e.data.size > 0) audioChunksRef.current.push(e.data);
+      };
+
+      recorder.onstop = async () => {
+        stopWaveMonitor();
+        stream.getTracks().forEach((t) => t.stop());
+        mediaStreamRef.current = null;
+        const blob = new Blob(audioChunksRef.current, {
+          type: recorder.mimeType || "audio/webm",
+        });
+        audioChunksRef.current = [];
+        if (!liveTalkRef.current || blob.size < 500) {
+          if (liveTalkRef.current) setLivePhase("idle");
+          return;
+        }
+
+        setLivePhase("transcribing");
+        try {
+          const audioDataUrl = await new Promise<string>((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(String(reader.result ?? ""));
+            reader.onerror = () => reject(new Error("Read error"));
+            reader.readAsDataURL(blob);
+          });
+          const apiBase = (import.meta.env.VITE_API_BASE_URL ?? "/api").replace(/\/$/, "");
+          const tRes = await fetch(`${apiBase}/ai/transcribe`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ audioDataUrl, lang }),
+          });
+          if (!tRes.ok) throw new Error("Transcription failed.");
+          const tData = (await tRes.json()) as { text?: string };
+          const spokenText = tData.text?.trim();
+          if (!spokenText) {
+            if (liveTalkRef.current) {
+              void startLiveListeningTurn();
+            }
+            return;
+          }
+
+          setLiveCaption(spokenText);
+          setLivePhase("thinking");
+
+          const convId = activeConversationId || `chat-${Date.now()}`;
+          if (!activeConversationId) setActiveConversationId(convId);
+
+          const cRes = await fetch(`${apiBase}/ai/chat`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              question: spokenText,
+              userId: data.activeUserId,
+              conversationId: convId,
+              lang,
+            }),
+          });
+          if (!cRes.ok) throw new Error("AI reply failed.");
+          const reply = (await cRes.json()) as {
+            text?: string;
+            conversationId?: string;
+          };
+          if (reply.conversationId) setActiveConversationId(reply.conversationId);
+          await data.reloadData();
+
+          const replyText = (reply.text ?? "").replace(/[•*]/g, "").trim();
+          setLiveCaption(replyText);
+
+          if (!liveTalkRef.current) return;
+
+          if (typeof window !== "undefined" && "speechSynthesis" in window && replyText) {
+            setLivePhase("speaking");
+            window.speechSynthesis.cancel();
+            const utter = new SpeechSynthesisUtterance(replyText);
+            utter.lang = lang === "ta" ? "ta-IN" : "en-IN";
+            utter.volume = 1.0;
+            utter.rate = 1.0;
+            utter.pitch = 1.05;
+            const voices = window.speechSynthesis.getVoices();
+            const preferred = voices.find((v) =>
+              v.lang.toLowerCase().startsWith(lang === "ta" ? "ta" : "en"),
+            );
+            if (preferred) utter.voice = preferred;
+            utter.onend = () => {
+              if (liveTalkRef.current && !liveMicMutedRef.current) {
+                void startLiveListeningTurn();
+              } else if (liveTalkRef.current) {
+                setLivePhase("idle");
+              }
+            };
+            utter.onerror = () => {
+              if (liveTalkRef.current) setLivePhase("idle");
+            };
+            window.speechSynthesis.speak(utter);
+          } else {
+            setLivePhase("idle");
+          }
+        } catch {
+          if (liveTalkRef.current) {
+            setLivePhase("idle");
+            showToast("Could not complete live voice turn.", "error");
+          }
+        }
+      };
+
+      mediaRecorderRef.current = recorder;
+      recorder.start();
+      setLivePhase("listening");
+    } catch {
+      showToast("Microphone access denied or unavailable.", "error");
+      endLiveTalk();
+    }
   }
 
   const conversations = useMemo(() => {
@@ -273,15 +499,37 @@ export default function AssistantChat() {
               F
             </span>
             <div style={{ flex: 1, minWidth: 0 }}>
-              <strong>Fieldfare assistant</strong>
-              <span>AI transport assistant · EN / தமிழ்</span>
+              <strong>{t("ai.title")}</strong>
+              <span>{t("ai.subtitle")}</span>
             </div>
+            <button
+              className={`assistant-header-btn${liveTalkOpen ? " assistant-header-btn--active" : ""}`}
+              type="button"
+              aria-label="Live voice conversation"
+              title={lang === "ta" ? "நேரடி உரையாடல் (EN / தமிழ்)" : "Live Talk (EN / தமிழ்)"}
+              onClick={() => {
+                if (liveTalkOpen) {
+                  endLiveTalk();
+                } else {
+                  setShowHistory(false);
+                  setLiveTalkOpen(true);
+                  liveTalkRef.current = true;
+                  setLiveCaption("");
+                  void startLiveListeningTurn();
+                }
+              }}
+            >
+              <WaveformIcon />
+            </button>
             <button
               className="assistant-header-btn"
               type="button"
               aria-label={showHistory ? "Back to chat" : "Chat history"}
               title={showHistory ? "Back to chat" : `History (${conversations.length})`}
-              onClick={() => setShowHistory((v) => !v)}
+              onClick={() => {
+                if (liveTalkOpen) endLiveTalk();
+                setShowHistory((v) => !v);
+              }}
             >
               {showHistory ? <MessageIcon /> : <HistoryIcon />}
             </button>
@@ -290,7 +538,10 @@ export default function AssistantChat() {
               type="button"
               aria-label="New conversation"
               title="New chat"
-              onClick={startNewChat}
+              onClick={() => {
+                if (liveTalkOpen) endLiveTalk();
+                startNewChat();
+              }}
             >
               <PlusIcon />
             </button>
@@ -298,13 +549,126 @@ export default function AssistantChat() {
               className="assistant-close"
               type="button"
               aria-label="Close assistant"
-              onClick={() => setIsOpen(false)}
+              onClick={() => {
+                endLiveTalk();
+                setIsOpen(false);
+              }}
             >
               ×
             </button>
           </header>
 
-          {showHistory ? (
+          {liveTalkOpen ? (
+            <div className="assistant-live-panel">
+              <span className="assistant-live-badge">
+                {lang === "ta" ? "தமிழ் நேரடி உரையாடல்" : "Live Voice · EN / தமிழ்"}
+              </span>
+              <div className="assistant-orb-stage">
+                <span
+                  aria-hidden="true"
+                  className={`assistant-orb-halo assistant-orb-halo--${livePhase}`}
+                />
+                <span
+                  aria-hidden="true"
+                  className={`assistant-orb-ring assistant-orb-ring--${livePhase}`}
+                />
+                <button
+                  aria-label="Interrupt or speak"
+                  className={`assistant-voice-orb assistant-voice-orb--${livePhase}${liveMicMuted ? " assistant-voice-orb--muted" : ""}`}
+                  onClick={() => {
+                    if (livePhase === "speaking") {
+                      window.speechSynthesis?.cancel();
+                      if (!liveMicMutedRef.current) {
+                        void startLiveListeningTurn();
+                      } else {
+                        setLivePhase("idle");
+                      }
+                    } else if (livePhase === "idle" && !liveMicMutedRef.current) {
+                      void startLiveListeningTurn();
+                    }
+                  }}
+                  type="button"
+                >
+                  <div
+                    aria-label="Voice activity wave"
+                    className={`assistant-wave assistant-wave--${livePhase}`}
+                  >
+                    {waveLevels.map((level, idx) => (
+                      <span
+                        className="assistant-wave-bar"
+                        key={idx}
+                        style={{
+                          transform: `scaleY(${livePhase === "listening" ? level : undefined})`,
+                        }}
+                      />
+                    ))}
+                  </div>
+                </button>
+              </div>
+              <strong className="assistant-live-status">
+                {liveMicMuted && livePhase !== "speaking" && livePhase !== "thinking"
+                  ? lang === "ta"
+                    ? "மைக் ஒலியடக்கப்பட்டது"
+                    : "Mic muted"
+                  : livePhase === "listening"
+                    ? lang === "ta"
+                      ? "கேட்கிறது… இயல்பாகப் பேசுங்கள்"
+                      : "Listening… speak naturally"
+                    : livePhase === "transcribing"
+                      ? lang === "ta"
+                        ? "புரிந்துகொள்கிறது…"
+                        : "Understanding…"
+                      : livePhase === "thinking"
+                        ? lang === "ta"
+                          ? "பதில் தயாராகிறது…"
+                          : "Thinking…"
+                        : livePhase === "speaking"
+                          ? lang === "ta"
+                            ? "பேசுகிறது… (நிறுத்த தட்டவும்)"
+                            : "Speaking… (tap orb to interrupt)"
+                          : lang === "ta"
+                            ? "பேச தயாராக உள்ளது"
+                            : "Ready"}
+              </strong>
+              <div className="assistant-live-bottom">
+                {liveCaption && (
+                  <div className="assistant-live-subtitle" aria-live="polite">
+                    <p>{liveCaption}</p>
+                  </div>
+                )}
+                <div className="assistant-live-actions">
+                  <button
+                    aria-label={liveMicMuted ? "Turn microphone on" : "Mute microphone"}
+                    className={`assistant-live-mic-btn${liveMicMuted ? " assistant-live-mic-btn--muted" : ""}`}
+                    onClick={() => {
+                      const nextMuted = !liveMicMutedRef.current;
+                      liveMicMutedRef.current = nextMuted;
+                      setLiveMicMuted(nextMuted);
+                      if (nextMuted) {
+                        stopVoiceInput();
+                        if (livePhase === "listening") setLivePhase("idle");
+                      } else if (livePhase === "idle") {
+                        void startLiveListeningTurn();
+                      }
+                    }}
+                    title={liveMicMuted ? "Unmute mic" : "Mute mic"}
+                    type="button"
+                  >
+                    {liveMicMuted ? <MicOffIcon /> : <MicIcon />}
+                  </button>
+                  <button
+                    aria-label={lang === "ta" ? "அழைப்பை நிறுத்து" : "End live talk"}
+                    className="assistant-live-end-btn"
+                    onClick={endLiveTalk}
+                    title={lang === "ta" ? "நிறுத்து" : "End"}
+                    type="button"
+                  >
+                    ×
+                  </button>
+                </div>
+              </div>
+            </div>
+          ) : showHistory ? (
             <div className="assistant-messages">
               {conversations.length === 0 ? (
                 <p className="muted-copy" style={{ textAlign: "center", marginTop: 40 }}>
@@ -413,7 +777,7 @@ export default function AssistantChat() {
                           }}
                         >
                           {executedDraftIds.includes(message.id)
-                            ? "Confirmed ✓"
+                            ? t("ai.confirmed")
                             : message.draftAction.label}
                         </button>
                       </div>
@@ -461,10 +825,10 @@ export default function AssistantChat() {
                   onChange={(event) => setQuestion(event.target.value)}
                   placeholder={
                     isListening
-                      ? "Listening… click stop when done"
+                      ? t("ai.listening")
                       : isTranscribing
-                        ? "Transcribing voice…"
-                        : "Ask about your transport..."
+                        ? t("ai.transcribing")
+                        : t("ai.placeholder")
                   }
                   autoComplete="off"
                 />
@@ -560,7 +924,7 @@ export default function AssistantChat() {
                 </button>
               </form>
               <p className="assistant-disclaimer">
-                Conversations are saved to your Fieldfare history.
+                {t("ai.disclaimer")}
               </p>
             </>
           )}
@@ -575,7 +939,7 @@ export default function AssistantChat() {
           onClick={() => setIsOpen(true)}
         >
           <span aria-hidden="true">✦</span>
-          <span>Ask Fieldfare</span>
+          <span>{t("ai.askFieldfare")}</span>
         </button>
       )}
     </div>
