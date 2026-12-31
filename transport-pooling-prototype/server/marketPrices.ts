@@ -8,6 +8,7 @@ import type {
   MarketPriceRecord,
   MyProductsMarketPricesResponse,
 } from "../src/models.js";
+import { getBatchMarketTransportAvailability } from "./transports.js";
 
 const DEFAULT_API_URL = "https://api.dharun.dev/v1/mandi";
 const DEFAULT_STATE = "Tamil Nadu";
@@ -930,18 +931,30 @@ export async function getFarmerProductMarketPrices(
 
   const uniqueProducts = new Map<
     string,
-    { productName: string; cargoCategory: LoadRequest["cargoCategory"]; target: string }
+    {
+      productName: string;
+      cargoCategory: LoadRequest["cargoCategory"];
+      target: string;
+      weightKg?: number;
+      loadRequestId?: string;
+    }
   >();
   for (const load of produceLoads) {
     const label = load.cargoLabel.trim();
     if (!label) continue;
     const target = resolveCommodityTarget(label);
-    if (!uniqueProducts.has(target)) {
+    const existing = uniqueProducts.get(target);
+    if (!existing) {
       uniqueProducts.set(target, {
         productName: label,
         cargoCategory: load.cargoCategory,
         target,
+        weightKg: load.status === "open" ? load.weightKg : undefined,
+        loadRequestId: load.status === "open" ? load.id : undefined,
       });
+    } else if (!existing.loadRequestId && load.status === "open") {
+      existing.weightKg = load.weightKg;
+      existing.loadRequestId = load.id;
     }
   }
 
@@ -1011,6 +1024,12 @@ export async function getFarmerProductMarketPrices(
   const districtHasRecords = !selectedDistrict || cachedRecords.length > 0;
 
   const items: FarmerProductMarketPrice[] = [];
+  const availabilityTargets: Array<{
+    district: string;
+    market: string;
+    requiredWeightKg?: number;
+  }> = [];
+
   for (const product of uniqueProducts.values()) {
     const matchingRecords = cachedRecords.filter((r) =>
       matchesCommodity(r.normalizedCommodity, product.target),
@@ -1020,17 +1039,45 @@ export async function getFarmerProductMarketPrices(
       matchingRecords.map((r) => `${r.district}|${r.market}`),
     ).size;
 
+    if (latest) {
+      availabilityTargets.push({
+        district: selectedDistrict || latest.district,
+        market: latest.market,
+        requiredWeightKg: product.weightKg,
+      });
+    }
+
     items.push({
       productName: product.productName,
       matchedCommodity: latest?.commodity ?? null,
       cargoCategory: product.cargoCategory,
       productImageUrl: farmer?.photoUrl,
+      productWeightKg: product.weightKg,
+      loadRequestId: product.loadRequestId,
       available: Boolean(latest && latest.modalPricePerKg !== null),
       record: latest,
       priceChange: latest ? computePriceChange(latest, matchingRecords) : null,
       alternateMarketsCount,
+      transportAvailability: null,
     });
   }
+
+  if (availabilityTargets.length > 0) {
+    const availabilityMap = await getBatchMarketTransportAvailability(
+      db,
+      availabilityTargets,
+    );
+    for (const item of items) {
+      if (!item.record) continue;
+      const distKey =
+        resolveOfficialDistrict(selectedDistrict || item.record.district) ??
+        (selectedDistrict || item.record.district);
+      const key = `${distKey}|${item.record.market}`;
+      item.transportAvailability = availabilityMap[key] ?? null;
+    }
+  }
+
+  items.sort((a, b) => Number(b.available) - Number(a.available));
 
   return {
     items,

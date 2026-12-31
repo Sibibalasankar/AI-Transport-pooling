@@ -1,34 +1,82 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Link, useSearchParams } from "react-router-dom";
 import JourneyCard from "../components/JourneyCard";
 import { useToast } from "../components/ToastContext";
 import { usePrototypeData } from "../data/PrototypeDataContext";
 import { useLanguage } from "../i18n/LanguageContext";
 import type { CargoCategory, Journey } from "../models";
+import { formatDate, formatMoney, formatTime } from "../utils/format";
+import { matchMarketToJourneyDestination } from "../utils/marketDestination";
 
 export default function FindTransportPage() {
   const { t } = useLanguage();
+  const [searchParams, setSearchParams] = useSearchParams();
   const {
     journeys,
     bookings,
+    vehicles,
     loadRequests,
     currentFarmer,
     createBooking,
   } = usePrototypeData();
   const { showToast } = useToast();
+
+  const targetMarket = searchParams.get("market")?.trim() ?? "";
+  const targetDistrict = searchParams.get("district")?.trim() ?? "";
+  const targetCommodity = searchParams.get("commodity")?.trim() ?? "";
+  const initialWeight = searchParams.get("weightKg")?.trim() ?? "";
+  const initialLoadId = searchParams.get("loadId")?.trim() ?? "";
+
   const [pickup, setPickup] = useState("");
-  const [destination, setDestination] = useState("");
+  const [destination, setDestination] = useState(targetMarket);
   const [cargo, setCargo] = useState<CargoCategory | "">("");
-  const [minWeight, setMinWeight] = useState("");
-  const [selectedLoadId, setSelectedLoadId] = useState("");
+  const [minWeight, setMinWeight] = useState(initialWeight);
+  const [selectedLoadId, setSelectedLoadId] = useState(initialLoadId);
   const [aiMatches, setAiMatches] = useState<
     Record<string, { score: number; reasons: string[]; proportionalPrice: number }>
   >({});
 
+  const [confirmJourney, setConfirmJourney] = useState<Journey | null>(null);
+  const [confirmLoadId, setConfirmLoadId] = useState<string>(initialLoadId);
+  const [confirmWeight, setConfirmWeight] = useState<string>(initialWeight || "100");
+  const [submittingBooking, setSubmittingBooking] = useState(false);
+  const confirmDialogRef = useRef<HTMLDialogElement>(null);
+
   const openLoads = useMemo(
-    () => loadRequests.filter((load) => load.status === "open"),
-    [loadRequests],
+    () =>
+      loadRequests.filter(
+        (load) => load.status === "open" && load.farmerId === currentFarmer.id,
+      ),
+    [loadRequests, currentFarmer.id],
   );
   const selectedLoad = openLoads.find((load) => load.id === selectedLoadId);
+
+  useEffect(() => {
+    if (targetMarket) {
+      setDestination(targetMarket);
+    }
+    if (initialWeight) {
+      setMinWeight(initialWeight);
+    }
+    if (initialLoadId) {
+      setSelectedLoadId(initialLoadId);
+    } else if (targetCommodity && openLoads.length > 0) {
+      const matchedLoad = openLoads.find((l) =>
+        l.cargoLabel.toLowerCase().includes(targetCommodity.toLowerCase()),
+      );
+      if (matchedLoad) {
+        setSelectedLoadId(matchedLoad.id);
+        if (!initialWeight) setMinWeight(String(matchedLoad.weightKg));
+      }
+    }
+  }, [targetMarket, targetCommodity, initialWeight, initialLoadId, openLoads]);
+
+  useEffect(() => {
+    const dialog = confirmDialogRef.current;
+    if (!dialog) return;
+    if (confirmJourney && !dialog.open) dialog.showModal();
+    if (!confirmJourney && dialog.open) dialog.close();
+  }, [confirmJourney]);
 
   useEffect(() => {
     const queryPickup = selectedLoad?.pickup ?? pickup;
@@ -82,10 +130,22 @@ export default function FindTransportPage() {
     [bookings, currentFarmer.id],
   );
 
-  const filteredJourneys = useMemo(
-    () =>
-      journeys.filter((journey) => {
-        if (journey.status !== "open") return false;
+  const filteredJourneys = useMemo(() => {
+    const vehicleMap = new Map(vehicles.map((v) => [v.id, v]));
+    return journeys.filter((journey) => {
+      if (journey.status !== "open" && journey.status !== "full") return false;
+      const vehicle = vehicleMap.get(journey.vehicleId);
+      if (vehicle && vehicle.status !== "active") return false;
+
+      if (targetMarket && targetDistrict) {
+        const marketMatches = matchMarketToJourneyDestination(
+          targetMarket,
+          targetDistrict,
+          journey,
+          pickup || undefined,
+        );
+        if (!marketMatches) return false;
+      } else {
         const from = pickup.trim().toLowerCase();
         const to = destination.trim().toLowerCase();
         const fromIndex = from
@@ -99,40 +159,88 @@ export default function FindTransportPage() {
                 index > fromIndex && place.toLowerCase().includes(to),
             )
           : -1;
-        const routeMatches =
-          (!from || fromIndex >= 0) && (!to || toIndex >= 0);
-        const cargoMatches =
-          !cargo || journey.cargoCategories.includes(cargo);
-        const minWeightNum = Number(minWeight);
-        const capacityMatches =
-          !minWeight ||
-          !Number.isFinite(minWeightNum) ||
-          journey.remainingCapacityKg >= minWeightNum;
+        if (!((!from || fromIndex >= 0) && (!to || toIndex >= 0))) {
+          return false;
+        }
+      }
 
-        return routeMatches && cargoMatches && capacityMatches;
-      }),
-    [cargo, destination, journeys, minWeight, pickup],
-  );
+      const cargoMatches =
+        !cargo || journey.cargoCategories.includes(cargo);
+      const minWeightNum = Number(minWeight);
+      const capacityMatches =
+        !minWeight ||
+        !Number.isFinite(minWeightNum) ||
+        journey.remainingCapacityKg >= minWeightNum ||
+        (targetMarket && journey.status === "full");
 
-  async function handleRequest(journey: Journey) {
-    try {
-      await createBooking(
-        journey,
-        selectedLoad
-          ? { loadRequestId: selectedLoad.id, weightKg: selectedLoad.weightKg }
-          : undefined,
-      );
+      return cargoMatches && capacityMatches;
+    });
+  }, [cargo, destination, journeys, minWeight, pickup, targetDistrict, targetMarket, vehicles]);
+
+  function openBookingConfirm(journey: Journey) {
+    const defaultLoad =
+      openLoads.find((l) => l.id === selectedLoadId) ??
+      (targetCommodity
+        ? openLoads.find((l) =>
+            l.cargoLabel.toLowerCase().includes(targetCommodity.toLowerCase()),
+          )
+        : undefined);
+    setConfirmLoadId(defaultLoad?.id ?? "");
+    const initialKg =
+      defaultLoad?.weightKg ??
+      (Number(minWeight) > 0
+        ? Math.min(Number(minWeight), journey.remainingCapacityKg)
+        : Math.min(100, journey.remainingCapacityKg));
+    setConfirmWeight(String(Math.max(1, initialKg)));
+    setConfirmJourney(journey);
+  }
+
+  async function handleConfirmBooking(event: React.FormEvent) {
+    event.preventDefault();
+    if (!confirmJourney || submittingBooking) return;
+
+    const weightNum = Number(confirmWeight);
+    const chosenLoad = openLoads.find((l) => l.id === confirmLoadId);
+
+    if (!Number.isFinite(weightNum) || weightNum <= 0) {
+      showToast("Enter a valid load weight in kg.", "error");
+      return;
+    }
+    if (weightNum > confirmJourney.remainingCapacityKg) {
       showToast(
-        selectedLoad
-          ? `Booking request saved for ${selectedLoad.cargoLabel} (${selectedLoad.weightKg} kg).`
-          : "Booking request saved. It is pending driver acceptance.",
-        "success",
-      );
-    } catch (error) {
-      showToast(
-        error instanceof Error ? error.message : "Could not request this journey.",
+        `Requested weight (${weightNum} kg) exceeds remaining vehicle capacity (${confirmJourney.remainingCapacityKg} kg).`,
         "error",
       );
+      return;
+    }
+    if (chosenLoad && weightNum > chosenLoad.weightKg) {
+      showToast(
+        `Requested weight (${weightNum} kg) exceeds your product listing (${chosenLoad.weightKg} kg).`,
+        "error",
+      );
+      return;
+    }
+
+    setSubmittingBooking(true);
+    try {
+      await createBooking(confirmJourney, {
+        loadRequestId: chosenLoad?.id ?? undefined,
+        weightKg: weightNum,
+      });
+      showToast(
+        chosenLoad
+          ? `Booking confirmed for ${chosenLoad.cargoLabel} (${weightNum} kg).`
+          : `Booking confirmed for ${weightNum} kg.`,
+        "success",
+      );
+      setConfirmJourney(null);
+    } catch (error) {
+      showToast(
+        error instanceof Error ? error.message : "Could not confirm booking.",
+        "error",
+      );
+    } finally {
+      setSubmittingBooking(false);
     }
   }
 
@@ -146,7 +254,36 @@ export default function FindTransportPage() {
             {t("find.intro")}
           </p>
         </div>
+        {targetMarket && (
+          <Link className="button button--quiet" to="/market-prices">
+            ← Back to Live Market Prices
+          </Link>
+        )}
       </div>
+
+      {targetMarket && (
+        <div className="market-filter-banner" role="status">
+          <div>
+            <strong>
+              Showing transports to {targetMarket}
+              {targetDistrict ? `, ${targetDistrict}` : ""}
+            </strong>
+            {targetCommodity && (
+              <span> · Commodity: {targetCommodity}</span>
+            )}
+          </div>
+          <button
+            className="button button--quiet"
+            type="button"
+            onClick={() => {
+              setSearchParams({});
+              setDestination("");
+            }}
+          >
+            Clear market filter
+          </button>
+        </div>
+      )}
 
       <form className="search-panel" onSubmit={(event) => event.preventDefault()}>
         <div className="field">
@@ -248,8 +385,11 @@ export default function FindTransportPage() {
               )}
               <JourneyCard
                 journey={journey}
-                onRequest={handleRequest}
+                onRequest={openBookingConfirm}
                 requested={activeBookedJourneyIds.has(journey.id)}
+                requestedWeightKg={
+                  Number(minWeight) > 0 ? Number(minWeight) : undefined
+                }
               />
             </div>
           );
@@ -281,6 +421,141 @@ export default function FindTransportPage() {
       <p className="prototype-note">
         Routes and booking requests are shared through the Fieldfare database.
       </p>
+
+      <dialog
+        aria-labelledby="confirm-booking-title"
+        className="profile-modal market-detail-modal"
+        ref={confirmDialogRef}
+        onCancel={(event) => {
+          event.preventDefault();
+          setConfirmJourney(null);
+        }}
+        onClick={(event) => {
+          if (event.target === event.currentTarget) setConfirmJourney(null);
+        }}
+      >
+        {confirmJourney && (
+          <>
+            <div className="profile-modal-header">
+              <div>
+                <p className="eyebrow">Confirm Transport Booking</p>
+                <h2 id="confirm-booking-title">
+                  {confirmJourney.route[0]} →{" "}
+                  {confirmJourney.route[confirmJourney.route.length - 1]}
+                </h2>
+              </div>
+              <button
+                aria-label="Close booking dialog"
+                className="profile-modal-close"
+                type="button"
+                onClick={() => setConfirmJourney(null)}
+              >
+                ×
+              </button>
+            </div>
+
+            <form className="data-form" onSubmit={(e) => void handleConfirmBooking(e)}>
+              <div className="market-detail-summary">
+                <p className="market-detail-meta">
+                  Departure: {formatDate(confirmJourney.departureAt)} at{" "}
+                  {formatTime(confirmJourney.departureAt)} · Remaining capacity:{" "}
+                  <strong>
+                    {confirmJourney.remainingCapacityKg.toLocaleString("en-IN")} kg
+                  </strong>
+                </p>
+                {targetMarket && (
+                  <p className="market-detail-meta">
+                    Destination market: <strong>{targetMarket}</strong>
+                    {targetDistrict ? ` (${targetDistrict})` : ""}
+                  </p>
+                )}
+              </div>
+
+              {openLoads.length > 0 && (
+                <div className="field">
+                  <label htmlFor="confirm-load-select">Product from My Products</label>
+                  <select
+                    id="confirm-load-select"
+                    value={confirmLoadId}
+                    onChange={(event) => {
+                      const id = event.target.value;
+                      setConfirmLoadId(id);
+                      const chosen = openLoads.find((l) => l.id === id);
+                      if (chosen) {
+                        setConfirmWeight(
+                          String(
+                            Math.min(
+                              chosen.weightKg,
+                              confirmJourney.remainingCapacityKg,
+                            ),
+                          ),
+                        );
+                      }
+                    }}
+                  >
+                    <option value="">Custom load quantity</option>
+                    {openLoads.map((load) => (
+                      <option key={load.id} value={load.id}>
+                        {load.cargoLabel} ({load.weightKg} kg)
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
+              <div className="field">
+                <label htmlFor="confirm-weight-input">Load quantity (kg)</label>
+                <input
+                  id="confirm-weight-input"
+                  type="number"
+                  min={1}
+                  max={confirmJourney.remainingCapacityKg}
+                  value={confirmWeight}
+                  onChange={(event) => setConfirmWeight(event.target.value)}
+                  required
+                />
+              </div>
+
+              <div className="market-detail-summary">
+                <p className="market-detail-meta">
+                  Estimated transport cost:{" "}
+                  <strong>
+                    {formatMoney(
+                      confirmJourney.capacityKg > 0 && Number(confirmWeight) > 0
+                        ? Math.max(
+                            1,
+                            Math.round(
+                              (confirmJourney.priceEstimate *
+                                Number(confirmWeight)) /
+                                confirmJourney.capacityKg,
+                            ),
+                          )
+                        : confirmJourney.priceEstimate,
+                    )}
+                  </strong>
+                </p>
+              </div>
+
+              <div className="role-action-row">
+                <button
+                  className="button button--quiet"
+                  type="button"
+                  onClick={() => setConfirmJourney(null)}
+                >
+                  Cancel
+                </button>
+                <button
+                  className="button"
+                  type="submit"
+                  disabled={submittingBooking}
+                >
+                  {submittingBooking ? "Confirming…" : "Confirm Booking"}
+                </button>
+              </div>
+            </form>
+          </>
+        )}
+      </dialog>
     </div>
   );
 }

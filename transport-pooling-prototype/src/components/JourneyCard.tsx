@@ -7,16 +7,42 @@ interface JourneyCardProps {
   journey: Journey;
   onRequest?: (journey: Journey) => void;
   requested?: boolean;
+  requestedWeightKg?: number;
 }
 
 export default function JourneyCard({
   journey,
   onRequest,
   requested = false,
+  requestedWeightKg,
 }: JourneyCardProps) {
   const { users, vehicles } = usePrototypeData();
   const driver = users.find((user) => user.id === journey.driverId);
   const vehicle = vehicles.find((item) => item.id === journey.vehicleId);
+
+  const remainingKg = Math.max(
+    0,
+    Math.min(journey.capacityKg, journey.remainingCapacityKg),
+  );
+  const bookedKg = Math.max(0, journey.capacityKg - remainingKg);
+  const bookedPct =
+    journey.capacityKg > 0
+      ? Math.min(100, Math.round((bookedKg / journey.capacityKg) * 100))
+      : 0;
+  const isFull = journey.status !== "open" || remainingKg <= 0;
+  const exceedsCapacity =
+    requestedWeightKg !== undefined &&
+    Number.isFinite(requestedWeightKg) &&
+    requestedWeightKg > 0 &&
+    requestedWeightKg > remainingKg;
+
+  const buttonLabel = requested
+    ? "Request drafted"
+    : isFull
+      ? "Transport Fully Booked"
+      : exceedsCapacity
+        ? "Insufficient Capacity"
+        : "Book Now";
 
   return (
     <article className="journey-card">
@@ -44,10 +70,32 @@ export default function JourneyCard({
         </div>
         <div className="journey-meta">
           <span>{vehicle?.vehicleType ?? "Vehicle details pending"}</span>
-          <span>
-            {journey.remainingCapacityKg.toLocaleString("en-IN")} kg available
-          </span>
           <span>{driver?.name ?? "Provider"}</span>
+          <span>{journey.cargoCategories.join(", ")}</span>
+        </div>
+        <div className="journey-capacity-block">
+          <div className="journey-capacity-labels">
+            <span>
+              Booked load: {bookedKg.toLocaleString("en-IN")} /{" "}
+              {journey.capacityKg.toLocaleString("en-IN")} kg
+            </span>
+            <strong>
+              Remaining: {remainingKg.toLocaleString("en-IN")} kg
+            </strong>
+          </div>
+          <div
+            className="journey-capacity-track"
+            role="progressbar"
+            aria-label="Vehicle booked load"
+            aria-valuemin={0}
+            aria-valuemax={journey.capacityKg}
+            aria-valuenow={bookedKg}
+          >
+            <span
+              className={`journey-capacity-fill${isFull ? " is-full" : ""}`}
+              style={{ width: `${bookedPct}%` }}
+            />
+          </div>
         </div>
         {(driver?.photoUrl || vehicle?.photoUrl) && (
           <div className="card-media-row">
@@ -75,10 +123,10 @@ export default function JourneyCard({
           <button
             className="button button--quiet"
             type="button"
-            disabled={requested || journey.status !== "open"}
+            disabled={requested || isFull || exceedsCapacity}
             onClick={() => onRequest(journey)}
           >
-            {requested ? "Request drafted" : "Request space"}
+            {buttonLabel}
           </button>
         )}
       </div>

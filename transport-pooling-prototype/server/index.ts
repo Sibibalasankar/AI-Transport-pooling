@@ -33,6 +33,10 @@ import {
   stopDailyMarketPriceScheduler,
   syncTamilNaduMarketPrices,
 } from "./marketPrices.js";
+import {
+  getBatchMarketTransportAvailability,
+  getMarketTransportAvailability,
+} from "./transports.js";
 import type {
   AiChatMessage,
   AppNotification,
@@ -1049,13 +1053,41 @@ app.post("/api/bookings", async (req, res) => {
       ? requiredNumber(body, "weightKg", 1)
       : defaultWeight;
 
-  if (weightKg <= 0 || weightKg > journey.remainingCapacityKg) {
+  if (!Number.isFinite(weightKg) || weightKg <= 0) {
+    throw Object.assign(new Error("A positive load weight in kg is required."), {
+      status: 400,
+    });
+  }
+
+  // Atomically reserve capacity to prevent concurrent overbooking
+  const reservedJourney = await db
+    .collection<StoredDocument>("journeys")
+    .findOneAndUpdate(
+      {
+        _id: journey.id,
+        status: "open",
+        remainingCapacityKg: { $gte: weightKg },
+      },
+      {
+        $inc: { remainingCapacityKg: -weightKg },
+      },
+      { returnDocument: "after" },
+    );
+
+  if (!reservedJourney) {
     throw Object.assign(
       new Error(
-        `Requested weight (${weightKg} kg) exceeds available journey space (${journey.remainingCapacityKg} kg).`,
+        `Requested weight (${weightKg} kg) exceeds available journey space or the journey is now full.`,
       ),
       { status: 409 },
     );
+  }
+
+  const nextRemaining = Math.max(0, Number(reservedJourney.remainingCapacityKg ?? 0));
+  if (nextRemaining === 0) {
+    await db
+      .collection<StoredDocument>("journeys")
+      .updateOne({ _id: journey.id }, { $set: { status: "full", remainingCapacityKg: 0 } });
   }
 
   const scaledPrice =
@@ -1078,7 +1110,20 @@ app.post("/api/bookings", async (req, res) => {
     paymentStatus: "pending",
     deliveryOtp: String(Math.floor(1000 + Math.random() * 9000)),
   };
-  await db.collection<StoredDocument>("bookings").insertOne({ _id: booking.id, ...booking });
+
+  try {
+    await db.collection<StoredDocument>("bookings").insertOne({ _id: booking.id, ...booking });
+  } catch (insertError) {
+    // Roll back atomic capacity reservation if booking persistence fails
+    await db.collection<StoredDocument>("journeys").updateOne(
+      { _id: journey.id },
+      {
+        $inc: { remainingCapacityKg: weightKg },
+        $set: { status: "open" },
+      },
+    );
+    throw insertError;
+  }
   await createNotifications([journey.driverId], {
     title: "New pickup request",
     message: `${weightKg} kg requested on ${journey.route[0]} → ${journey.route[journey.route.length - 1]}`,
@@ -1327,29 +1372,10 @@ app.patch("/api/bookings/:id", async (req, res) => {
   const db = await connectToDatabase();
   const journey = await getDocument<Journey>("journeys", existing.journeyId);
 
-  if (existing.status === "requested" && nextStatus === "accepted" && journey) {
-    if (journey.remainingCapacityKg < existing.weightKg) {
-      throw Object.assign(
-        new Error(
-          `Not enough remaining capacity (${journey.remainingCapacityKg} kg) for this ${existing.weightKg} kg booking.`,
-        ),
-        { status: 409 },
-      );
-    }
-    const nextRemaining = Math.max(0, journey.remainingCapacityKg - existing.weightKg);
-    await db.collection<StoredDocument>("journeys").updateOne(
-      { _id: journey.id },
-      {
-        $set: {
-          remainingCapacityKg: nextRemaining,
-          status: nextRemaining === 0 ? "full" : journey.status,
-        },
-      },
-    );
-  }
-
   if (
-    (existing.status === "accepted" || existing.status === "in_transit") &&
+    (existing.status === "requested" ||
+      existing.status === "accepted" ||
+      existing.status === "in_transit") &&
     nextStatus === "cancelled" &&
     journey
   ) {
@@ -1959,6 +1985,48 @@ app.patch("/api/users/:id", async (req, res) => {
     .updateOne({ _id: userId }, { $set: profile });
 
   res.json(await getDocument<User>("users", userId));
+});
+
+app.get("/api/transports/availability", async (req, res) => {
+  requireAuthenticatedFarmer(req);
+  const district =
+    typeof req.query.district === "string" ? req.query.district.trim() : "";
+  const market =
+    typeof req.query.market === "string" ? req.query.market.trim() : "";
+  const weightRaw =
+    typeof req.query.weightKg === "string" ? Number(req.query.weightKg) : undefined;
+  const requiredWeightKg =
+    weightRaw !== undefined && Number.isFinite(weightRaw) && weightRaw > 0
+      ? weightRaw
+      : undefined;
+
+  const db = await connectToDatabase();
+  res.json(
+    await getMarketTransportAvailability(db, {
+      district,
+      market,
+      requiredWeightKg,
+    }),
+  );
+});
+
+app.post("/api/transports/availability/batch", async (req, res) => {
+  requireAuthenticatedFarmer(req);
+  const body = objectBody(req);
+  const targets = Array.isArray(body.targets)
+    ? body.targets
+        .filter(
+          (item): item is { district: string; market: string; requiredWeightKg?: number } =>
+            isRecord(item) &&
+            typeof item.district === "string" &&
+            typeof item.market === "string",
+        )
+        .slice(0, 50)
+    : [];
+  const db = await connectToDatabase();
+  res.json({
+    results: await getBatchMarketTransportAvailability(db, targets),
+  });
 });
 
 app.get("/api/market-prices/my-products", async (req, res) => {

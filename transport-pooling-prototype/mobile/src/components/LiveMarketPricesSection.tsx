@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useRouter } from 'expo-router';
 import {
   ActivityIndicator,
   Image,
@@ -15,9 +16,12 @@ import { useFieldfareData } from '@/src/data/FieldfareDataContext';
 import { colors } from '@/src/theme';
 import type {
   FarmerProductMarketPrice,
+  Journey,
   MarketPriceHistoryResponse,
+  MarketTransportAvailability,
   MyProductsMarketPricesResponse,
 } from '../../../src/models';
+import { matchMarketToJourneyDestination } from '../../../src/utils/marketDestination';
 
 function formatKgPrice(value: number | null): string {
   if (value === null || !Number.isFinite(value)) return '—';
@@ -28,8 +32,15 @@ function formatKgPrice(value: number | null): string {
 }
 
 export default function LiveMarketPricesSection() {
-  const { data: appData, activeUserId, authToken, apiBaseUrl, showToast } =
-    useFieldfareData();
+  const router = useRouter();
+  const {
+    data: appData,
+    activeUserId,
+    authToken,
+    apiBaseUrl,
+    createBooking,
+    showToast,
+  } = useFieldfareData();
 
   const [marketData, setMarketData] =
     useState<MyProductsMarketPricesResponse | null>(null);
@@ -48,6 +59,18 @@ export default function LiveMarketPricesSection() {
   const [historyData, setHistoryData] =
     useState<MarketPriceHistoryResponse | null>(null);
   const [historyLoading, setHistoryLoading] = useState(false);
+  const [historyAvailability, setHistoryAvailability] = useState<
+    Record<string, MarketTransportAvailability>
+  >({});
+
+  const [transportModal, setTransportModal] = useState<{
+    market: string;
+    district: string;
+    item: FarmerProductMarketPrice;
+  } | null>(null);
+  const [selectedJourney, setSelectedJourney] = useState<Journey | null>(null);
+  const [bookingWeight, setBookingWeight] = useState('100');
+  const [submittingBooking, setSubmittingBooking] = useState(false);
 
   const requestSeqRef = useRef(0);
   const abortRef = useRef<AbortController | null>(null);
@@ -132,9 +155,144 @@ export default function LiveMarketPricesSection() {
     [authToken, apiBaseUrl, selectedDistrict, selectedMarket, initialized],
   );
 
+  const bookingsSignature = useMemo(
+    () =>
+      appData.bookings
+        .map((b) => `${b.id}:${b.journeyId}:${b.status}:${b.weightKg}`)
+        .join('|'),
+    [appData.bookings],
+  );
+
   useEffect(() => {
     void fetchPrices();
-  }, [fetchPrices, produceSignature]);
+  }, [fetchPrices, produceSignature, bookingsSignature]);
+
+  function getTransportButtonState(
+    avail: MarketTransportAvailability | null | undefined,
+  ): { label: string; disabled: boolean; badgeText: string } {
+    if (loading) {
+      return {
+        label: 'Checking Availability',
+        disabled: true,
+        badgeText: 'Checking availability…',
+      };
+    }
+    if (!avail) {
+      return {
+        label: 'Unable to Check Availability',
+        disabled: true,
+        badgeText: 'Unable to check availability',
+      };
+    }
+    if (avail.status === 'available') {
+      return {
+        label: 'View & Book Transport',
+        disabled: false,
+        badgeText: `${avail.availableCount} ${avail.availableCount === 1 ? 'transport' : 'transports'} available · up to ${avail.maxRemainingCapacityKg} kg`,
+      };
+    }
+    if (avail.status === 'fully_booked') {
+      return {
+        label: 'Transport Fully Booked',
+        disabled: true,
+        badgeText: 'All eligible transports fully booked',
+      };
+    }
+    if (avail.status === 'insufficient_capacity') {
+      return {
+        label: 'Insufficient Load Capacity',
+        disabled: true,
+        badgeText: `Max available: ${avail.maxRemainingCapacityKg} kg`,
+      };
+    }
+    return {
+      label: 'No Transport Available',
+      disabled: true,
+      badgeText: 'No eligible transport to this market',
+    };
+  }
+
+  const activeBookedJourneyIds = useMemo(
+    () =>
+      new Set(
+        appData.bookings
+          .filter((b) => b.farmerId === activeUserId && b.status !== 'cancelled')
+          .map((b) => b.journeyId),
+      ),
+    [appData.bookings, activeUserId],
+  );
+
+  const matchingModalJourneys = useMemo(() => {
+    if (!transportModal) return [];
+    const vehicleMap = new Map(appData.vehicles.map((v) => [v.id, v]));
+    return appData.journeys.filter((journey) => {
+      if (journey.status !== 'open' && journey.status !== 'full') return false;
+      const vehicle = vehicleMap.get(journey.vehicleId);
+      if (vehicle && vehicle.status !== 'active') return false;
+      return matchMarketToJourneyDestination(
+        transportModal.market,
+        transportModal.district,
+        journey,
+      );
+    });
+  }, [transportModal, appData.journeys, appData.vehicles]);
+
+  function openTransportPopup(
+    marketName: string,
+    districtName: string,
+    item: FarmerProductMarketPrice,
+  ) {
+    setSelectedJourney(null);
+    setBookingWeight(String(item.productWeightKg ?? 100));
+    setTransportModal({ market: marketName, district: districtName, item });
+  }
+
+  async function handleConfirmMobilePopupBooking() {
+    if (!selectedJourney || submittingBooking) return;
+    const weightNum = Number(bookingWeight);
+    if (!Number.isFinite(weightNum) || weightNum <= 0) {
+      showToast('Enter a valid load weight in kg.', 'error');
+      return;
+    }
+    if (weightNum > selectedJourney.remainingCapacityKg) {
+      showToast(
+        `Exceeds remaining capacity (${selectedJourney.remainingCapacityKg} kg).`,
+        'error',
+      );
+      return;
+    }
+    setSubmittingBooking(true);
+    try {
+      await createBooking(selectedJourney.id, {
+        loadRequestId: transportModal?.item.loadRequestId || undefined,
+        weightKg: weightNum,
+      });
+      setSelectedJourney(null);
+      setTransportModal(null);
+      showToast(`Transport booked for ${weightNum} kg.`, 'success');
+    } catch (e) {
+      showToast(e instanceof Error ? e.message : 'Booking failed.', 'error');
+    } finally {
+      setSubmittingBooking(false);
+    }
+  }
+
+  function navigateToTransport(
+    marketName: string,
+    districtName: string,
+    item: FarmerProductMarketPrice,
+  ) {
+    router.push({
+      pathname: '/(tabs)/find',
+      params: {
+        market: marketName,
+        district: districtName,
+        commodity: item.productName,
+        weightKg: item.productWeightKg ? String(item.productWeightKg) : '',
+        loadId: item.loadRequestId ?? '',
+      },
+    });
+  }
 
   async function handleRefresh() {
     if (!authToken || refreshing) return;
@@ -174,6 +332,7 @@ export default function LiveMarketPricesSection() {
   async function openDetails(item: FarmerProductMarketPrice) {
     setDetailItem(item);
     setHistoryData(null);
+    setHistoryAvailability({});
     setHistoryLoading(true);
     try {
       const params = new URLSearchParams({
@@ -191,7 +350,40 @@ export default function LiveMarketPricesSection() {
         `${apiBaseUrl}/market-prices/history?${params.toString()}`,
       );
       if (res.ok) {
-        setHistoryData((await res.json()) as MarketPriceHistoryResponse);
+        const hist = (await res.json()) as MarketPriceHistoryResponse;
+        setHistoryData(hist);
+
+        if (authToken && hist.records.length > 0) {
+          const uniqueTargets = Array.from(
+            new Map(
+              hist.records.slice(0, 10).map((rec) => [
+                `${rec.district}|${rec.market}`,
+                {
+                  district: rec.district,
+                  market: rec.market,
+                  requiredWeightKg: item.productWeightKg,
+                },
+              ]),
+            ).values(),
+          );
+          const availRes = await fetch(
+            `${apiBaseUrl}/transports/availability/batch`,
+            {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                Authorization: `Bearer ${authToken}`,
+              },
+              body: JSON.stringify({ targets: uniqueTargets }),
+            },
+          );
+          if (availRes.ok) {
+            const availBody = (await availRes.json()) as {
+              results?: Record<string, MarketTransportAvailability>;
+            };
+            setHistoryAvailability(availBody.results ?? {});
+          }
+        }
       }
     } finally {
       setHistoryLoading(false);
@@ -320,8 +512,16 @@ export default function LiveMarketPricesSection() {
           </Pressable>
         </View>
       ) : (
-        marketData.items.map((item) => (
-          <View key={item.productName} style={styles.card}>
+        [...marketData.items]
+          .sort((a, b) => Number(b.available && Boolean(b.record)) - Number(a.available && Boolean(a.record)))
+          .map((item) => {
+          const isAvailable = Boolean(item.available && item.record);
+          return (
+          <View
+            key={item.productName}
+            pointerEvents={isAvailable ? 'auto' : 'none'}
+            style={[styles.card, !isAvailable && styles.cardDisabled]}
+          >
             <View style={styles.cardTop}>
               <View style={styles.productRow}>
                 {item.productImageUrl ? (
@@ -404,12 +604,46 @@ export default function LiveMarketPricesSection() {
                   Source: {item.record.source}
                 </Text>
 
-                <Pressable
-                  onPress={() => void openDetails(item)}
-                  style={styles.detailBtn}
-                >
-                  <Text style={styles.detailBtnText}>View market details</Text>
-                </Pressable>
+                {(() => {
+                  const btnState = getTransportButtonState(
+                    item.transportAvailability,
+                  );
+                  return (
+                    <View style={styles.transportActions}>
+                      <Text style={styles.transportBadgeText}>
+                        {btnState.badgeText}
+                      </Text>
+                      <View style={styles.cardFooterRow}>
+                        <Pressable
+                          onPress={() => void openDetails(item)}
+                          style={styles.detailBtn}
+                        >
+                          <Text style={styles.detailBtnText}>
+                            View market details
+                          </Text>
+                        </Pressable>
+                        <Pressable
+                          disabled={btnState.disabled}
+                          onPress={() =>
+                            openTransportPopup(
+                              item.record!.market,
+                              selectedDistrict || item.record!.district,
+                              item,
+                            )
+                          }
+                          style={[
+                            styles.bookTransportBtn,
+                            btnState.disabled && styles.disabled,
+                          ]}
+                        >
+                          <Text style={styles.bookTransportBtnText}>
+                            {btnState.label}
+                          </Text>
+                        </Pressable>
+                      </View>
+                    </View>
+                  );
+                })()}
               </>
             ) : (
               <Text style={styles.mutedText}>
@@ -417,7 +651,8 @@ export default function LiveMarketPricesSection() {
               </Text>
             )}
           </View>
-        ))
+          );
+        })
       )}
 
       <Modal
@@ -503,23 +738,196 @@ export default function LiveMarketPricesSection() {
             <ScrollView style={styles.modalList}>
               {historyLoading ? (
                 <ActivityIndicator color={colors.green} />
-              ) : historyData && historyData.records.length > 0 ? (
-                historyData.records.slice(0, 10).map((rec) => (
-                  <View key={rec.id} style={styles.historyRow}>
-                    <View>
-                      <Text style={styles.historyDate}>{rec.arrivalDate}</Text>
-                      <Text style={styles.historyMarket}>
-                        {rec.market} · {rec.variety}
-                      </Text>
+              ) : historyData && historyData.records.length > 0 && detailItem ? (
+                historyData.records.slice(0, 10).map((rec) => {
+                  const recAvail =
+                    historyAvailability[`${rec.district}|${rec.market}`];
+                  const btnState = getTransportButtonState(recAvail);
+                  return (
+                    <View key={rec.id} style={styles.historyRow}>
+                      <View style={{ flex: 1, marginRight: 8 }}>
+                        <Text style={styles.historyDate}>{rec.arrivalDate}</Text>
+                        <Text style={styles.historyMarket}>
+                          {rec.market} ({rec.district}) · {rec.variety}
+                        </Text>
+                        <Text style={styles.historyRange}>
+                          Min {formatKgPrice(rec.minPricePerKg)} · Max{' '}
+                          {formatKgPrice(rec.maxPricePerKg)}
+                        </Text>
+                      </View>
+                      <View style={{ alignItems: 'flex-end', gap: 6 }}>
+                        <Text style={styles.historyPrice}>
+                          {formatKgPrice(rec.modalPricePerKg)}
+                        </Text>
+                        <Pressable
+                          disabled={btnState.disabled}
+                          onPress={() => {
+                            setDetailItem(null);
+                            openTransportPopup(
+                              rec.market,
+                              rec.district,
+                              detailItem,
+                            );
+                          }}
+                          style={[
+                            styles.historyBookBtn,
+                            btnState.disabled && styles.disabled,
+                          ]}
+                        >
+                          <Text style={styles.historyBookBtnText}>
+                            {btnState.label}
+                          </Text>
+                        </Pressable>
+                      </View>
                     </View>
-                    <Text style={styles.historyPrice}>
-                      {formatKgPrice(rec.modalPricePerKg)}
-                    </Text>
-                  </View>
-                ))
+                  );
+                })
               ) : (
                 <Text style={styles.mutedText}>
                   No historical records stored for this market yet.
+                </Text>
+              )}
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
+
+      <Modal
+        animationType="slide"
+        transparent
+        visible={Boolean(transportModal)}
+        onRequestClose={() => {
+          setTransportModal(null);
+          setSelectedJourney(null);
+        }}
+      >
+        <View style={styles.modalBackdrop}>
+          <View style={styles.modalCard}>
+            <View style={styles.modalHeader}>
+              <Text style={styles.modalTitle}>
+                Transports to {transportModal?.market}
+              </Text>
+              <Pressable
+                onPress={() => {
+                  setTransportModal(null);
+                  setSelectedJourney(null);
+                }}
+              >
+                <Text style={styles.closeText}>×</Text>
+              </Pressable>
+            </View>
+            <ScrollView style={styles.modalList}>
+              {selectedJourney ? (
+                <View style={{ gap: 10 }}>
+                  <Text style={styles.productName}>
+                    {selectedJourney.route[0]} →{' '}
+                    {selectedJourney.route[selectedJourney.route.length - 1]}
+                  </Text>
+                  <Text style={styles.metaText}>
+                    Remaining capacity: {selectedJourney.remainingCapacityKg} kg
+                  </Text>
+                  <TextInput
+                    placeholder="Load quantity (kg)"
+                    keyboardType="number-pad"
+                    value={bookingWeight}
+                    onChangeText={setBookingWeight}
+                    style={styles.searchInput}
+                  />
+                  <View style={styles.cardFooterRow}>
+                    <Pressable
+                      onPress={() => setSelectedJourney(null)}
+                      style={styles.retryBtn}
+                    >
+                      <Text style={styles.retryText}>← Back</Text>
+                    </Pressable>
+                    <Pressable
+                      disabled={submittingBooking}
+                      onPress={() => void handleConfirmMobilePopupBooking()}
+                      style={styles.bookTransportBtn}
+                    >
+                      <Text style={styles.bookTransportBtnText}>
+                        {submittingBooking ? 'Booking…' : 'Confirm Booking'}
+                      </Text>
+                    </Pressable>
+                  </View>
+                </View>
+              ) : matchingModalJourneys.length > 0 ? (
+                matchingModalJourneys.map((journey) => {
+                  const remaining = Math.max(
+                    0,
+                    Math.min(journey.capacityKg, journey.remainingCapacityKg),
+                  );
+                  const booked = Math.max(0, journey.capacityKg - remaining);
+                  const isFull = journey.status !== 'open' || remaining <= 0;
+                  const alreadyBooked = activeBookedJourneyIds.has(journey.id);
+                  return (
+                    <View key={journey.id} style={styles.popupTransportCard}>
+                      <View style={styles.metaRow}>
+                        <Text style={styles.productName}>
+                          {journey.route[0]} →{' '}
+                          {journey.route[journey.route.length - 1]}
+                        </Text>
+                        <Text style={styles.historyPrice}>
+                          ₹{journey.priceEstimate}
+                        </Text>
+                      </View>
+                      <Text style={styles.metaText}>
+                        Booked: {booked}/{journey.capacityKg} kg · Left:{' '}
+                        {remaining} kg
+                      </Text>
+                      <View style={styles.cardFooterRow}>
+                        <Pressable
+                          onPress={() => {
+                            if (transportModal) {
+                              setTransportModal(null);
+                              navigateToTransport(
+                                transportModal.market,
+                                transportModal.district,
+                                transportModal.item,
+                              );
+                            }
+                          }}
+                        >
+                          <Text style={styles.detailBtnText}>
+                            Open full page
+                          </Text>
+                        </Pressable>
+                        <Pressable
+                          disabled={isFull || alreadyBooked}
+                          onPress={() => {
+                            setBookingWeight(
+                              String(
+                                Math.max(
+                                  1,
+                                  Math.min(
+                                    transportModal?.item.productWeightKg ?? 100,
+                                    remaining,
+                                  ),
+                                ),
+                              ),
+                            );
+                            setSelectedJourney(journey);
+                          }}
+                          style={[
+                            styles.bookTransportBtn,
+                            (isFull || alreadyBooked) && styles.disabled,
+                          ]}
+                        >
+                          <Text style={styles.bookTransportBtnText}>
+                            {alreadyBooked
+                              ? 'Requested'
+                              : isFull
+                                ? 'Fully Booked'
+                                : 'Book Now'}
+                          </Text>
+                        </Pressable>
+                      </View>
+                    </View>
+                  );
+                })
+              ) : (
+                <Text style={styles.mutedText}>
+                  No eligible transports found for {transportModal?.market}.
                 </Text>
               )}
             </ScrollView>
@@ -608,13 +1016,17 @@ const styles = StyleSheet.create({
   },
   retryText: { color: colors.green, fontWeight: '700', fontSize: 12 },
   card: {
-    padding: 14,
-    borderRadius: 14,
+    padding: 12,
+    borderRadius: 12,
     backgroundColor: colors.white,
     borderWidth: 1,
     borderColor: colors.line,
-    marginBottom: 10,
-    gap: 10,
+    marginBottom: 8,
+    gap: 7,
+  },
+  cardDisabled: {
+    opacity: 0.6,
+    backgroundColor: '#f6f8f5',
   },
   cardTop: {
     flexDirection: 'row',
@@ -654,8 +1066,23 @@ const styles = StyleSheet.create({
   rangeText: { color: colors.ink, fontSize: 12 },
   metaRow: { flexDirection: 'row', justifyContent: 'space-between', gap: 8 },
   metaText: { color: colors.muted, fontSize: 12 },
-  detailBtn: { alignSelf: 'flex-end', paddingVertical: 4 },
+  detailBtn: { alignSelf: 'center', paddingVertical: 4 },
   detailBtnText: { color: colors.green, fontSize: 12, fontWeight: '700' },
+  transportActions: { gap: 8, marginTop: 4 },
+  transportBadgeText: { color: colors.ink, fontSize: 12, fontWeight: '600' },
+  cardFooterRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  bookTransportBtn: {
+    backgroundColor: colors.green,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 10,
+  },
+  bookTransportBtnText: { color: colors.white, fontSize: 12, fontWeight: '700' },
   modalBackdrop: {
     flex: 1,
     backgroundColor: 'rgba(0,0,0,0.35)',
@@ -704,5 +1131,22 @@ const styles = StyleSheet.create({
   },
   historyDate: { color: colors.ink, fontSize: 13, fontWeight: '700' },
   historyMarket: { color: colors.muted, fontSize: 12 },
+  historyRange: { color: colors.muted, fontSize: 11, marginTop: 2 },
   historyPrice: { color: colors.green, fontSize: 14, fontWeight: '800' },
+  historyBookBtn: {
+    backgroundColor: colors.pale,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 8,
+  },
+  historyBookBtnText: { color: colors.green, fontSize: 11, fontWeight: '700' },
+  popupTransportCard: {
+    padding: 12,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: colors.line,
+    backgroundColor: '#f9faf8',
+    marginBottom: 10,
+    gap: 8,
+  },
 });

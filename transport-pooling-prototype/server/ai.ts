@@ -368,8 +368,9 @@ export async function answerWithRag(
               .join("\n")}\n`
           : "";
 
+      const model = process.env.GEMINI_MODEL?.trim() || "gemini-3.5-flash-lite";
       const response = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`,
+        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`,
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -571,8 +572,9 @@ export async function inspectPhotoWithAi(input: {
           ? 'Analyze this transport vehicle photo. Return JSON with keys: vehicleType (one of "Covered mini truck", "Open goods vehicle", "Refrigerated van", "Small cargo auto"), cargoCategory (one of "vegetables", "grains", "fruit", "mixed"), features (array of short strings like "Covered cargo", "Easy loading", "Temperature controlled"), summary (1 short sentence).'
           : 'Analyze this agricultural produce photo. Return JSON with keys: cargoLabel (short produce name), cargoCategory (one of "vegetables", "grains", "fruit", "mixed"), summary (1 short sentence).';
 
+      const model = process.env.GEMINI_MODEL?.trim() || "gemini-3.5-flash-lite";
       const response = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`,
+        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`,
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },

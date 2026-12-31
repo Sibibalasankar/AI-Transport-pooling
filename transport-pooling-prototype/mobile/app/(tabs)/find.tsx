@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import {
   Modal,
   Pressable,
@@ -15,13 +16,23 @@ import JourneyCard from '@/src/components/JourneyCard';
 import { useFieldfareData } from '@/src/data/FieldfareDataContext';
 import { useMobileLanguage } from '@/src/i18n/LanguageContext';
 import { colors } from '@/src/theme';
-import type { CargoCategory } from '../../../src/models';
+import type { CargoCategory, Journey } from '../../../src/models';
+import { matchMarketToJourneyDestination } from '../../../src/utils/marketDestination';
 
 export default function FindScreen() {
+  const router = useRouter();
+  const params = useLocalSearchParams<{
+    market?: string;
+    district?: string;
+    commodity?: string;
+    weightKg?: string;
+    loadId?: string;
+  }>();
   const {
     data,
     activeRole,
     activeDriver,
+    apiBaseUrl,
     createBooking,
     publishJourney,
     updateJourneyStatus,
@@ -33,11 +44,32 @@ export default function FindScreen() {
   } = useFieldfareData();
   const { t } = useMobileLanguage();
 
+  const [targetMarket, setTargetMarket] = useState(params.market ?? '');
+  const [targetDistrict, setTargetDistrict] = useState(params.district ?? '');
+
   // Farmer search state
   const [pickup, setPickup] = useState('');
-  const [destination, setDestination] = useState('');
-  const [minWeight, setMinWeight] = useState('');
+  const [destination, setDestination] = useState(params.market ?? '');
+  const [minWeight, setMinWeight] = useState(params.weightKg ?? '');
   const [aiScores, setAiScores] = useState<Record<string, number>>({});
+
+  const [confirmJourney, setConfirmJourney] = useState<Journey | null>(null);
+  const [confirmWeight, setConfirmWeight] = useState(params.weightKg ?? '100');
+  const [submittingBooking, setSubmittingBooking] = useState(false);
+
+  useEffect(() => {
+    if (params.market) {
+      setTargetMarket(params.market);
+      setDestination(params.market);
+    }
+    if (params.district) {
+      setTargetDistrict(params.district);
+    }
+    if (params.weightKg) {
+      setMinWeight(params.weightKg);
+      setConfirmWeight(params.weightKg);
+    }
+  }, [params.market, params.district, params.weightKg]);
 
   useEffect(() => {
     if (activeRole !== 'farmer' || (!pickup && !destination && !minWeight)) {
@@ -62,8 +94,48 @@ export default function FindScreen() {
   const [showRouteModal, setShowRouteModal] = useState(false);
   const [origin, setOrigin] = useState('');
   const [routeDest, setRouteDest] = useState('');
+  const [driverDistricts, setDriverDistricts] = useState<string[]>([]);
+  const [driverMarkets, setDriverMarkets] = useState<string[]>([]);
+  const [driverDestDistrict, setDriverDestDistrict] = useState('');
+  const [driverDestMarket, setDriverDestMarket] = useState('');
+  const [driverMarketsLoading, setDriverMarketsLoading] = useState(false);
+  const [driverPickerType, setDriverPickerType] = useState<'district' | 'market' | null>(null);
+  const [driverPickerSearch, setDriverPickerSearch] = useState('');
   const [capacity, setCapacity] = useState('');
   const [price, setPrice] = useState('');
+
+  useEffect(() => {
+    if (!showRouteModal || driverDistricts.length > 0) return;
+    void fetch(`${apiBaseUrl}/market-prices/districts`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((body: { districts?: string[] } | null) => {
+        if (Array.isArray(body?.districts)) {
+          setDriverDistricts(body.districts);
+        }
+      })
+      .catch(() => undefined);
+  }, [showRouteModal, driverDistricts.length, apiBaseUrl]);
+
+  async function handleDriverDistrictSelect(nextDistrict: string) {
+    setDriverDestDistrict(nextDistrict);
+    setDriverDestMarket('');
+    setDriverMarkets([]);
+    if (!nextDistrict) return;
+    setDriverMarketsLoading(true);
+    try {
+      const res = await fetch(
+        `${apiBaseUrl}/market-prices/markets?district=${encodeURIComponent(nextDistrict)}`,
+      );
+      if (res.ok) {
+        const body = (await res.json()) as { markets?: string[] };
+        setDriverMarkets(Array.isArray(body.markets) ? body.markets : []);
+      }
+    } catch {
+      setDriverMarkets([]);
+    } finally {
+      setDriverMarketsLoading(false);
+    }
+  }
 
   const [showVehicleModal, setShowVehicleModal] = useState(false);
   const [reg, setReg] = useState('');
@@ -267,7 +339,39 @@ export default function FindScreen() {
             <View style={styles.modalCard}>
               <Text style={styles.modalTitle}>{t('journeys.publish')}</Text>
               <TextInput placeholder="Origin" value={origin} onChangeText={setOrigin} style={styles.input} />
-              <TextInput placeholder="Destination" value={routeDest} onChangeText={setRouteDest} style={styles.input} />
+              <View style={styles.driverFilterRow}>
+                <Pressable
+                  onPress={() => {
+                    setDriverPickerSearch('');
+                    setDriverPickerType('district');
+                  }}
+                  style={styles.driverPickerChip}
+                >
+                  <Text numberOfLines={1} style={styles.driverPickerText}>
+                    {driverDestDistrict || 'Select District'} ▾
+                  </Text>
+                </Pressable>
+                <Pressable
+                  disabled={!driverDestDistrict || driverMarketsLoading}
+                  onPress={() => {
+                    setDriverPickerSearch('');
+                    setDriverPickerType('market');
+                  }}
+                  style={[
+                    styles.driverPickerChip,
+                    (!driverDestDistrict || driverMarketsLoading) && { opacity: 0.5 },
+                  ]}
+                >
+                  <Text numberOfLines={1} style={styles.driverPickerText}>
+                    {driverMarketsLoading
+                      ? 'Loading…'
+                      : driverDestMarket ||
+                        (driverDestDistrict ? 'Select Market' : 'District first')}{' '}
+                    ▾
+                  </Text>
+                </Pressable>
+              </View>
+              <TextInput placeholder="Destination (auto-filled from market)" value={routeDest} onChangeText={setRouteDest} style={styles.input} />
               <TextInput placeholder="Capacity (kg)" keyboardType="number-pad" value={capacity} onChangeText={setCapacity} style={styles.input} />
               <TextInput placeholder="Price (₹)" keyboardType="number-pad" value={price} onChangeText={setPrice} style={styles.input} />
               <View style={styles.modalActions}>
@@ -278,6 +382,54 @@ export default function FindScreen() {
                   <FieldfareButton label={t('journeys.publish')} onPress={() => void handlePublishRoute()} />
                 </View>
               </View>
+            </View>
+          </View>
+        </Modal>
+
+        <Modal visible={Boolean(driverPickerType)} transparent animationType="slide">
+          <View style={styles.modalBackdrop}>
+            <View style={styles.modalCard}>
+              <View style={styles.headerRow}>
+                <Text style={styles.modalTitle}>
+                  {driverPickerType === 'district' ? 'Select Destination District' : 'Select Destination Market'}
+                </Text>
+                <Pressable onPress={() => setDriverPickerType(null)}>
+                  <Text style={{ fontSize: 22, color: colors.muted }}>×</Text>
+                </Pressable>
+              </View>
+              <TextInput
+                placeholder={driverPickerType === 'district' ? 'Search district…' : 'Search market…'}
+                value={driverPickerSearch}
+                onChangeText={setDriverPickerSearch}
+                style={styles.input}
+              />
+              <ScrollView style={{ maxHeight: 280 }}>
+                {(driverPickerType === 'district' ? driverDistricts : driverMarkets)
+                  .filter((opt) =>
+                    opt.toLowerCase().includes(driverPickerSearch.trim().toLowerCase()),
+                  )
+                  .map((opt) => (
+                    <Pressable
+                      key={opt}
+                      onPress={() => {
+                        if (driverPickerType === 'district') {
+                          void handleDriverDistrictSelect(opt);
+                        } else {
+                          setDriverDestMarket(opt);
+                          setRouteDest(opt);
+                        }
+                        setDriverPickerType(null);
+                      }}
+                      style={{
+                        paddingVertical: 11,
+                        borderBottomWidth: 1,
+                        borderBottomColor: colors.line,
+                      }}
+                    >
+                      <Text style={{ color: colors.ink, fontSize: 14 }}>{opt}</Text>
+                    </Pressable>
+                  ))}
+              </ScrollView>
             </View>
           </View>
         </Modal>
@@ -306,19 +458,70 @@ export default function FindScreen() {
   }
 
   // Farmer view: Find Transport
+  const vehicleMap = new Map(data.vehicles.map((v) => [v.id, v]));
   const openJourneys = data.journeys.filter((journey) => {
-    if (journey.status !== 'open') return false;
-    const from = pickup.trim().toLowerCase();
-    const to = destination.trim().toLowerCase();
-    const fromIdx = from ? journey.route.findIndex((p) => p.toLowerCase().includes(from)) : -1;
-    const toIdx = to
-      ? journey.route.findIndex((p, i) => i > fromIdx && p.toLowerCase().includes(to))
-      : -1;
-    const routeOk = (!from || fromIdx >= 0) && (!to || toIdx >= 0);
+    if (journey.status !== 'open' && journey.status !== 'full') return false;
+    const vehicle = vehicleMap.get(journey.vehicleId);
+    if (vehicle && vehicle.status !== 'active') return false;
+
+    if (targetMarket && targetDistrict) {
+      if (
+        !matchMarketToJourneyDestination(
+          targetMarket,
+          targetDistrict,
+          journey,
+          pickup || undefined,
+        )
+      ) {
+        return false;
+      }
+    } else {
+      const from = pickup.trim().toLowerCase();
+      const to = destination.trim().toLowerCase();
+      const fromIdx = from ? journey.route.findIndex((p) => p.toLowerCase().includes(from)) : -1;
+      const toIdx = to
+        ? journey.route.findIndex((p, i) => i > fromIdx && p.toLowerCase().includes(to))
+        : -1;
+      if (!((!from || fromIdx >= 0) && (!to || toIdx >= 0))) return false;
+    }
+
     const minW = Number(minWeight);
-    const capOk = !minWeight || !Number.isFinite(minW) || journey.remainingCapacityKg >= minW;
-    return routeOk && capOk;
+    const capOk =
+      !minWeight ||
+      !Number.isFinite(minW) ||
+      journey.remainingCapacityKg >= minW ||
+      (Boolean(targetMarket) && journey.status === 'full');
+    return capOk;
   });
+
+  async function handleConfirmMobileBooking() {
+    if (!confirmJourney || submittingBooking) return;
+    const weightNum = Number(confirmWeight);
+    if (!Number.isFinite(weightNum) || weightNum <= 0) {
+      showToast('Enter a valid load weight in kg.', 'error');
+      return;
+    }
+    if (weightNum > confirmJourney.remainingCapacityKg) {
+      showToast(
+        `Exceeds remaining capacity (${confirmJourney.remainingCapacityKg} kg).`,
+        'error',
+      );
+      return;
+    }
+    setSubmittingBooking(true);
+    try {
+      await createBooking(confirmJourney.id, {
+        loadRequestId: params.loadId || undefined,
+        weightKg: weightNum,
+      });
+      setConfirmJourney(null);
+      showToast(`Booking confirmed for ${weightNum} kg.`, 'success');
+    } catch (e) {
+      showToast(e instanceof Error ? e.message : 'Could not confirm booking.', 'error');
+    } finally {
+      setSubmittingBooking(false);
+    }
+  }
 
   const activeBookedIds = new Set(
     data.bookings
@@ -331,6 +534,30 @@ export default function FindScreen() {
       <ScrollView contentContainerStyle={styles.content}>
         <Text style={styles.title}>{t('find.title')}</Text>
         <Text style={styles.subtitle}>{t('find.intro')}</Text>
+
+        {targetMarket ? (
+          <View style={styles.marketBanner}>
+            <Text style={styles.marketBannerText}>
+              To {targetMarket}
+              {targetDistrict ? `, ${targetDistrict}` : ''}
+              {params.commodity ? ` · ${params.commodity}` : ''}
+            </Text>
+            <View style={styles.marketBannerActions}>
+              <Pressable onPress={() => router.push('/(tabs)/home')}>
+                <Text style={styles.marketBannerLink}>← Prices</Text>
+              </Pressable>
+              <Pressable
+                onPress={() => {
+                  setTargetMarket('');
+                  setTargetDistrict('');
+                  setDestination('');
+                }}
+              >
+                <Text style={styles.marketBannerLink}>Clear</Text>
+              </Pressable>
+            </View>
+          </View>
+        ) : null}
 
         <View style={styles.searchCard}>
           <TextInput
@@ -356,6 +583,11 @@ export default function FindScreen() {
 
         {openJourneys.map((journey) => {
           const alreadyBooked = activeBookedIds.has(journey.id);
+          const remaining = Math.max(0, Math.min(journey.capacityKg, journey.remainingCapacityKg));
+          const booked = Math.max(0, journey.capacityKg - remaining);
+          const isFull = journey.status !== 'open' || remaining <= 0;
+          const minW = Number(minWeight);
+          const exceeds = Number.isFinite(minW) && minW > 0 && minW > remaining;
           return (
             <JourneyCard
               key={journey.id}
@@ -365,7 +597,7 @@ export default function FindScreen() {
                 dateStyle: 'medium',
                 timeStyle: 'short',
               })}
-              capacity={`${journey.remainingCapacityKg} kg`}
+              capacity={`Booked: ${booked}/${journey.capacityKg} kg · Left: ${remaining} kg`}
               price={`₹${journey.priceEstimate}`}
               status={
                 alreadyBooked
@@ -374,12 +606,26 @@ export default function FindScreen() {
                     ? `✨ ${aiScores[journey.id]}%`
                     : t(`status.${journey.status}`)
               }
-              actionLabel={alreadyBooked ? t('status.requested') : 'Request space'}
+              actionLabel={
+                alreadyBooked
+                  ? t('status.requested')
+                  : isFull
+                    ? 'Transport Fully Booked'
+                    : exceeds
+                      ? 'Insufficient Capacity'
+                      : 'Book Now'
+              }
               onAction={() => {
-                if (alreadyBooked) return;
-                void createBooking(journey.id)
-                  .then(() => showToast('Booking request saved.', 'success'))
-                  .catch((e) => showToast(e.message, 'error'));
+                if (alreadyBooked || isFull || exceeds) return;
+                setConfirmWeight(
+                  String(
+                    Math.max(
+                      1,
+                      minW > 0 ? Math.min(minW, remaining) : Math.min(100, remaining),
+                    ),
+                  ),
+                );
+                setConfirmJourney(journey);
               }}
             />
           );
@@ -401,6 +647,44 @@ export default function FindScreen() {
           </View>
         ) : null}
       </ScrollView>
+
+      <Modal visible={Boolean(confirmJourney)} transparent animationType="slide">
+        <View style={styles.modalBackdrop}>
+          <View style={styles.modalCard}>
+            <Text style={styles.modalTitle}>Confirm Transport Booking</Text>
+            {confirmJourney ? (
+              <>
+                <Text style={styles.subtitle}>
+                  {confirmJourney.route[0]} →{' '}
+                  {confirmJourney.route[confirmJourney.route.length - 1]} · Remaining:{' '}
+                  {confirmJourney.remainingCapacityKg} kg
+                </Text>
+                <TextInput
+                  placeholder="Load quantity (kg)"
+                  keyboardType="number-pad"
+                  value={confirmWeight}
+                  onChangeText={setConfirmWeight}
+                  style={styles.input}
+                />
+                <View style={styles.modalActions}>
+                  <Pressable
+                    onPress={() => setConfirmJourney(null)}
+                    style={styles.cancelBtn}
+                  >
+                    <Text>{t('action.cancel')}</Text>
+                  </Pressable>
+                  <View style={{ flex: 1 }}>
+                    <FieldfareButton
+                      label={submittingBooking ? 'Confirming…' : 'Confirm Booking'}
+                      onPress={() => void handleConfirmMobileBooking()}
+                    />
+                  </View>
+                </View>
+              </>
+            ) : null}
+          </View>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -408,6 +692,28 @@ export default function FindScreen() {
 const styles = StyleSheet.create({
   safeArea: { flex: 1, backgroundColor: colors.background },
   content: { padding: 20, paddingBottom: 90, gap: 12 },
+  marketBanner: {
+    padding: 12,
+    borderRadius: 12,
+    backgroundColor: '#f4f8f3',
+    borderWidth: 1,
+    borderColor: '#dce6da',
+    gap: 6,
+  },
+  marketBannerText: { color: colors.ink, fontSize: 13, fontWeight: '700' },
+  marketBannerActions: { flexDirection: 'row', gap: 14 },
+  marketBannerLink: { color: colors.green, fontSize: 12, fontWeight: '700' },
+  driverFilterRow: { flexDirection: 'row', gap: 8 },
+  driverPickerChip: {
+    flex: 1,
+    borderWidth: 1,
+    borderColor: colors.line,
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 10,
+    backgroundColor: '#fafbf9',
+  },
+  driverPickerText: { color: colors.ink, fontSize: 13, fontWeight: '600' },
   headerRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',

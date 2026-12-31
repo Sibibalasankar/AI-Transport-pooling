@@ -22,6 +22,7 @@ const FindTransportPage = lazy(() => import("./pages/FindTransportPage"));
 const LandingPage = lazy(() => import("./pages/LandingPage"));
 const LoginPage = lazy(() => import("./pages/LoginPage"));
 const LoadsPage = lazy(() => import("./pages/LoadsPage"));
+const MarketPricesPage = lazy(() => import("./pages/MarketPricesPage"));
 const ProfilePage = lazy(() => import("./pages/ProfilePage"));
 const ProviderJourneysPage = lazy(
   () => import("./pages/ProviderJourneysPage"),
@@ -33,6 +34,7 @@ const farmerNavigation = [
   { to: "/", key: "nav.overview", icon: "⌂", end: true },
   { to: "/find-transport", key: "nav.findTransport", icon: "⌕" },
   { to: "/loads", key: "nav.myProducts", icon: "▤" },
+  { to: "/market-prices", key: "nav.marketPrices", icon: "₹" },
   { to: "/bookings", key: "nav.bookings", icon: "↗" },
   { to: "/tracking", key: "nav.tracking", icon: "⌖" },
   { to: "/vehicles", key: "nav.availableVehicles", icon: "▰" },
@@ -203,6 +205,7 @@ function AppLayout() {
               <Route path="/" element={<DashboardPage />} />
               <Route path="/find-transport" element={<FindTransportPage />} />
               <Route path="/loads" element={<LoadsPage />} />
+              <Route path="/market-prices" element={<MarketPricesPage />} />
               <Route path="/bookings" element={<BookingsPage />} />
               <Route path="/tracking" element={<TrackingPage />} />
               <Route

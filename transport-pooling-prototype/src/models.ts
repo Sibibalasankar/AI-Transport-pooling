@@ -209,16 +209,36 @@ export interface MarketPriceChange {
   direction: "up" | "down" | "flat";
 }
 
+export type MarketTransportAvailabilityStatus =
+  | "available"
+  | "fully_booked"
+  | "no_transport"
+  | "insufficient_capacity";
+
+export interface MarketTransportAvailability {
+  market: string;
+  district: string;
+  eligibleCount: number;
+  availableCount: number;
+  fullyBookedCount: number;
+  maxRemainingCapacityKg: number;
+  totalRemainingCapacityKg: number;
+  status: MarketTransportAvailabilityStatus;
+}
+
 export interface FarmerProductMarketPrice {
   productName: string;
   matchedCommodity: string | null;
   cargoCategory: CargoCategory;
   productImageUrl?: string;
   farmerBudget?: number;
+  productWeightKg?: number;
+  loadRequestId?: string;
   available: boolean;
   record: MarketPriceRecord | null;
   priceChange: MarketPriceChange | null;
   alternateMarketsCount: number;
+  transportAvailability?: MarketTransportAvailability | null;
 }
 
 export interface MyProductsMarketPricesResponse {

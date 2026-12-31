@@ -2,11 +2,17 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import JourneyCard from "../components/JourneyCard";
 import { EditIcon, TrashIcon } from "../components/ActionIcons";
+import SearchableSelect from "../components/SearchableSelect";
 import { useToast } from "../components/ToastContext";
 import { usePrototypeData } from "../data/PrototypeDataContext";
 import { useLanguage } from "../i18n/LanguageContext";
 import type { CargoCategory, Journey } from "../models";
 import { getFutureDateInputValue } from "../utils/format";
+
+const apiBaseUrl = (import.meta.env.VITE_API_BASE_URL ?? "/api").replace(
+  /\/$/,
+  "",
+);
 
 export default function ProviderJourneysPage() {
   const {
@@ -38,6 +44,13 @@ export default function ProviderJourneysPage() {
   const [loadingPooling, setLoadingPooling] = useState(false);
   const dialogRef = useRef<HTMLDialogElement>(null);
 
+  const [districts, setDistricts] = useState<string[]>([]);
+  const [destDistrict, setDestDistrict] = useState("");
+  const [markets, setMarkets] = useState<string[]>([]);
+  const [marketsLoading, setMarketsLoading] = useState(false);
+  const [destMarket, setDestMarket] = useState("");
+  const [customDest, setCustomDest] = useState("");
+
   const isModalOpen = showForm || Boolean(editingJourney);
 
   useEffect(() => {
@@ -47,6 +60,62 @@ export default function ProviderJourneysPage() {
     if (isModalOpen && !dialog.open) dialog.showModal();
     if (!isModalOpen && dialog.open) dialog.close();
   }, [isModalOpen]);
+
+  useEffect(() => {
+    if (!isModalOpen || districts.length > 0) return;
+    void fetch(`${apiBaseUrl}/market-prices/districts`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((body: { districts?: string[] } | null) => {
+        if (Array.isArray(body?.districts)) {
+          setDistricts(body.districts);
+        }
+      })
+      .catch(() => undefined);
+  }, [isModalOpen, districts.length]);
+
+  useEffect(() => {
+    if (editingJourney) {
+      const existingDest =
+        editingJourney.route[editingJourney.route.length - 1] ?? "";
+      setDestDistrict("");
+      setDestMarket("");
+      setMarkets([]);
+      setCustomDest(existingDest);
+    } else if (showForm) {
+      setDestDistrict("");
+      setDestMarket("");
+      setMarkets([]);
+      setCustomDest("");
+    }
+  }, [editingJourney, showForm]);
+
+  async function handleDistrictSelect(nextDistrict: string) {
+    setDestDistrict(nextDistrict);
+    setDestMarket("");
+    setMarkets([]);
+    if (!nextDistrict) return;
+    setMarketsLoading(true);
+    try {
+      const res = await fetch(
+        `${apiBaseUrl}/market-prices/markets?district=${encodeURIComponent(nextDistrict)}`,
+      );
+      if (res.ok) {
+        const body = (await res.json()) as { markets?: string[] };
+        setMarkets(Array.isArray(body.markets) ? body.markets : []);
+      }
+    } catch {
+      setMarkets([]);
+    } finally {
+      setMarketsLoading(false);
+    }
+  }
+
+  function handleMarketSelect(nextMarket: string) {
+    setDestMarket(nextMarket);
+    if (nextMarket) {
+      setCustomDest(nextMarket);
+    }
+  }
 
   function closeModal() {
     setShowForm(false);
@@ -74,7 +143,11 @@ export default function ProviderJourneysPage() {
     const arrivalAt = new Date(departureAt.getTime() + 4 * 60 * 60 * 1000);
 
     const origin = String(data.get("origin")).trim();
-    const destination = String(data.get("destination")).trim();
+    const destination = (destMarket || customDest || String(data.get("destination") ?? "")).trim();
+    if (!destination) {
+      showToast("Select a destination market or enter a destination.", "error");
+      return;
+    }
     const stops = String(data.get("intermediateStops") ?? "")
       .split(",")
       .map((stop) => stop.trim())
@@ -183,26 +256,70 @@ export default function ProviderJourneysPage() {
               key={editingJourney?.id ?? "new-journey"}
               onSubmit={handleSubmit}
             >
-            <div className="field">
+            <div className="field form-field-wide">
               <label htmlFor="journey-origin">Starting point</label>
               <input
                 defaultValue={editingJourney?.route[0] ?? ""}
                 id="journey-origin"
                 name="origin"
+                placeholder="e.g. Thanjavur"
                 required
               />
             </div>
             <div className="field">
-              <label htmlFor="journey-destination">Destination</label>
-              <input
-                defaultValue={
-                  editingJourney
-                    ? editingJourney.route[editingJourney.route.length - 1]
-                    : ""
+              <label>Destination district</label>
+              <SearchableSelect
+                allLabel="Select district..."
+                ariaLabel="Destination district"
+                emptyText="No matching districts"
+                options={districts}
+                placeholder="Select district..."
+                searchPlaceholder="Search district..."
+                value={destDistrict}
+                onChange={(val) => void handleDistrictSelect(val)}
+              />
+            </div>
+            <div className="field">
+              <label>Destination market</label>
+              <SearchableSelect
+                allLabel="Select market..."
+                ariaLabel="Destination market"
+                disabled={!destDistrict || marketsLoading}
+                emptyText={
+                  destDistrict
+                    ? "No markets available for this district"
+                    : "Select a district first"
                 }
+                loading={marketsLoading}
+                options={markets}
+                placeholder={
+                  !destDistrict
+                    ? "Select a district first"
+                    : markets.length === 0 && !marketsLoading
+                      ? "No markets available"
+                      : "Select market..."
+                }
+                searchPlaceholder="Search market..."
+                value={destMarket}
+                onChange={handleMarketSelect}
+              />
+            </div>
+            <div className="field form-field-wide">
+              <label htmlFor="journey-destination">
+                Destination market / stop
+              </label>
+              <input
                 id="journey-destination"
                 name="destination"
+                placeholder="Auto-filled from market above, or enter custom stop"
                 required
+                value={customDest}
+                onChange={(event) => {
+                  setCustomDest(event.target.value);
+                  if (destMarket && event.target.value !== destMarket) {
+                    setDestMarket("");
+                  }
+                }}
               />
             </div>
             <div className="field form-field-wide">
