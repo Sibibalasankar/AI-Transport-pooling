@@ -91,6 +91,36 @@ export const translations: Record<Language, Record<string, string>> = {
     "dash.noActiveRoutes": "No active routes scheduled.",
     "dash.noOpenProducts": "No open products waiting right now.",
 
+    // Live Market Prices
+    "market.eyebrow": "AGMARKNET · Tamil Nadu",
+    "market.title": "Live Market Prices",
+    "market.subtitle":
+      "Based on My Products · Government-reported wholesale mandi rates.",
+    "market.districtLabel": "Filter by district",
+    "market.marketLabel": "Filter by market",
+    "market.allDistricts": "All Tamil Nadu districts",
+    "market.allMarkets": "All markets",
+    "market.refresh": "Refresh prices",
+    "market.refreshing": "Refreshing…",
+    "market.lastSync": "Last synced",
+    "market.staleData": "Showing last saved prices",
+    "market.noProducts":
+      "Add products to My Products to view their latest market prices.",
+    "market.unavailable": "Market price currently unavailable.",
+    "market.noDistrictRecords":
+      "Market prices are currently unavailable for the selected district.",
+    "market.source": "Source",
+    "market.modalPriceLabel": "Govt. modal wholesale price",
+    "market.minPrice": "Min",
+    "market.maxPrice": "Max",
+    "market.market": "Market",
+    "market.district": "District",
+    "market.reportedDate": "Reported",
+    "market.viewDetails": "View market details",
+    "market.historyTitle": "Recent market history",
+    "market.noHistory": "No historical records stored for this market yet.",
+    "market.retry": "Try again",
+
     // Common Actions & Labels
     "action.cancel": "Cancel",
     "action.save": "Save changes",
@@ -290,6 +320,36 @@ export const translations: Record<Language, Record<string, string>> = {
     "dash.noUpcomingTrips": "வரவிருக்கும் பயணங்கள் இல்லை.",
     "dash.noActiveRoutes": "திட்டமிடப்பட்ட வழித்தடங்கள் இல்லை.",
     "dash.noOpenProducts": "தற்போது திறந்த பொருட்கள் இல்லை.",
+
+    // Live Market Prices
+    "market.eyebrow": "AGMARKNET · தமிழ்நாடு",
+    "market.title": "நேரடி சந்தை விலைகள்",
+    "market.subtitle":
+      "உங்கள் விளைபொருட்களுக்கான அரசு அறிவித்த மொத்த மண்டி விலைகள்.",
+    "market.districtLabel": "மாவட்டம் வாரியாக வடிகட்டுக",
+    "market.marketLabel": "சந்தை வாரியாக வடிகட்டுக",
+    "market.allDistricts": "அனைத்து தமிழ்நாடு மாவட்டங்கள்",
+    "market.allMarkets": "அனைத்து சந்தைகள்",
+    "market.refresh": "விலைகளைப் புதுப்பி",
+    "market.refreshing": "புதுப்பிக்கிறது…",
+    "market.lastSync": "கடைசி ஒத்திசைவு",
+    "market.staleData": "கடைசியாக சேமிக்கப்பட்ட விலைகள்",
+    "market.noProducts":
+      "சமீபத்திய சந்தை விலைகளைப் பார்க்க உங்கள் விளைபொருட்களைச் சேர்க்கவும்.",
+    "market.unavailable": "சந்தை விலை தற்போது கிடைக்கவில்லை.",
+    "market.noDistrictRecords":
+      "தேர்ந்தெடுக்கப்பட்ட மாவட்டத்திற்கான சந்தை விலைகள் தற்போது கிடைக்கவில்லை.",
+    "market.source": "மூலம்",
+    "market.modalPriceLabel": "அரசு மொத்த சந்தை விலை",
+    "market.minPrice": "குறைந்தபட்சம்",
+    "market.maxPrice": "அதிகபட்சம்",
+    "market.market": "சந்தை",
+    "market.district": "மாவட்டம்",
+    "market.reportedDate": "அறிக்கை தேதி",
+    "market.viewDetails": "சந்தை விவரங்களைப் பார்",
+    "market.historyTitle": "சமீபத்திய சந்தை வரலாறு",
+    "market.noHistory": "இந்த சந்தைக்கான வரலாற்று பதிவுகள் இன்னும் இல்லை.",
+    "market.retry": "மீண்டும் முயற்சிக்கவும்",
 
     // Common Actions & Labels
     "action.cancel": "ரத்து செய்",

@@ -178,3 +178,66 @@ export interface AiChatMessage {
   draftAction?: AiDraftAction;
   createdAt: string;
 }
+
+export interface MarketPriceRecord {
+  id: string;
+  state: string;
+  district: string;
+  market: string;
+  commodity: string;
+  normalizedCommodity: string;
+  variety: string;
+  grade: string;
+  arrivalDate: string; // YYYY-MM-DD or DD/MM/YYYY from API
+  reportedDateIso: string; // YYYY-MM-DD for sorting/comparison
+  originalUnit: string;
+  minPricePerQuintal: number | null;
+  maxPricePerQuintal: number | null;
+  modalPricePerQuintal: number | null;
+  minPricePerKg: number | null;
+  maxPricePerKg: number | null;
+  modalPricePerKg: number | null;
+  source: string;
+  syncedAt: string;
+}
+
+export interface MarketPriceChange {
+  amountPerKg: number;
+  percent: number;
+  previousDate: string;
+  previousModalPricePerKg: number;
+  direction: "up" | "down" | "flat";
+}
+
+export interface FarmerProductMarketPrice {
+  productName: string;
+  matchedCommodity: string | null;
+  cargoCategory: CargoCategory;
+  productImageUrl?: string;
+  farmerBudget?: number;
+  available: boolean;
+  record: MarketPriceRecord | null;
+  priceChange: MarketPriceChange | null;
+  alternateMarketsCount: number;
+}
+
+export interface MyProductsMarketPricesResponse {
+  items: FarmerProductMarketPrice[];
+  districts: string[];
+  markets: string[];
+  selectedDistrict: string;
+  selectedMarket: string;
+  defaultDistrict: string;
+  lastSyncedAt: string | null;
+  isStale: boolean;
+  syncError: string | null;
+  hasProducts: boolean;
+  districtHasRecords: boolean;
+}
+
+export interface MarketPriceHistoryResponse {
+  commodity: string;
+  district: string;
+  market: string;
+  records: MarketPriceRecord[];
+}

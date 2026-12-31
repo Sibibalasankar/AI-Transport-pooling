@@ -64,6 +64,8 @@ interface ToastState {
 interface FieldfareDataContextValue {
   data: BootstrapData;
   activeUserId: string;
+  authToken: string | null;
+  apiBaseUrl: string;
   activeRole: WorkspaceRole;
   activeDriver: User | undefined;
   notifications: AppNotification[];
@@ -179,6 +181,7 @@ const apiBaseUrl = resolveApiBaseUrl();
 
 let persistedMobileUserId: string | null = null;
 let persistedMobileSessionToken: string | null = null;
+let persistedMobileAuthToken: string | null = null;
 
 async function request<T>(path: string, options?: RequestInit): Promise<T> {
   const response = await fetch(`${apiBaseUrl}${path}`, {
@@ -217,11 +220,12 @@ export async function verifyMobileOtp(phone: string, otp: string): Promise<User>
 }
 
 export async function authenticateMobileUser(phone: string): Promise<User> {
-  const res = await request<{ user: User }>('/auth/login', {
+  const res = await request<{ user: User; token?: string }>('/auth/login', {
     method: 'POST',
     body: JSON.stringify({ phone }),
   });
   persistedMobileUserId = res.user.id;
+  persistedMobileAuthToken = res.token ?? null;
   return res.user;
 }
 
@@ -232,11 +236,12 @@ export async function registerMobileUser(payload: {
   homeRegion: string;
   farmName?: string;
 }): Promise<User> {
-  const res = await request<{ user: User }>('/auth/register', {
+  const res = await request<{ user: User; token?: string }>('/auth/register', {
     method: 'POST',
     body: JSON.stringify(payload),
   });
   persistedMobileUserId = res.user.id;
+  persistedMobileAuthToken = res.token ?? null;
   return res.user;
 }
 
@@ -292,6 +297,7 @@ export function FieldfareDataProvider({ children }: { children: ReactNode }) {
   }
 
   function logout() {
+    persistedMobileAuthToken = null;
     setLoggedInUserId(null);
   }
 
@@ -341,6 +347,8 @@ export function FieldfareDataProvider({ children }: { children: ReactNode }) {
       value={{
         data: normalizedData,
         activeUserId,
+        authToken: persistedMobileAuthToken,
+        apiBaseUrl,
         activeRole,
         activeDriver,
         notifications,

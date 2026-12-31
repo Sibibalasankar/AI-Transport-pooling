@@ -8,6 +8,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import FieldfareBrand from '@/src/components/FieldfareBrand';
 import FieldfareButton from '@/src/components/FieldfareButton';
 import JourneyCard from '@/src/components/JourneyCard';
+import LiveMarketPricesSection from '@/src/components/LiveMarketPricesSection';
 import { useFieldfareData } from '@/src/data/FieldfareDataContext';
 import { useMobileLanguage } from '@/src/i18n/LanguageContext';
 import { colors } from '@/src/theme';
@@ -344,6 +345,8 @@ export default function HomeScreen() {
         ) : (
           <Text style={styles.disclaimer}>No open journeys are currently listed.</Text>
         )}
+
+        {activeRole === 'farmer' ? <LiveMarketPricesSection /> : null}
       </ScrollView>
     </SafeAreaView>
   );

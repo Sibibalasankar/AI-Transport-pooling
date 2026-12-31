@@ -12,6 +12,7 @@ interface RegisterPayload {
 interface AuthContextValue {
   isAuthenticated: boolean;
   authenticatedUserId: string | null;
+  authToken: string | null;
   mobileNumber: string;
   otpRequested: boolean;
   requestOtp: (mobileNumber: string) => Promise<void>;
@@ -31,6 +32,9 @@ const apiBaseUrl = (import.meta.env.VITE_API_BASE_URL ?? "/api").replace(
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [authenticatedUserId, setAuthenticatedUserId] = useState<string | null>(
     () => localStorage.getItem("fieldfare-user-id"),
+  );
+  const [authToken, setAuthToken] = useState<string | null>(() =>
+    localStorage.getItem("fieldfare-auth-token"),
   );
   const [mobileNumber, setMobileNumber] = useState("");
   const [pendingOtp, setPendingOtp] = useState("");
@@ -71,6 +75,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const body = (await response.json().catch(() => null)) as {
       user?: User;
       sessionToken?: string;
+      token?: string;
       error?: string;
     } | null;
 
@@ -85,6 +90,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       localStorage.setItem("fieldfare-session-token", body.sessionToken);
     }
     setAuthenticatedUserId(body.user.id);
+    if (body.token) {
+      localStorage.setItem("fieldfare-auth-token", body.token);
+      setAuthToken(body.token);
+    }
     setOtpRequested(false);
     setPendingOtp("");
     return true;
@@ -98,6 +107,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     });
     const body = (await response.json().catch(() => null)) as {
       user?: User;
+      token?: string;
       error?: string;
     } | null;
 
@@ -107,6 +117,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     localStorage.setItem("fieldfare-user-id", body.user.id);
     setAuthenticatedUserId(body.user.id);
+    if (body.token) {
+      localStorage.setItem("fieldfare-auth-token", body.token);
+      setAuthToken(body.token);
+    }
     setOtpRequested(false);
     setPendingOtp("");
     return body.user;
@@ -133,7 +147,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
     localStorage.removeItem("fieldfare-user-id");
     localStorage.removeItem("fieldfare-session-token");
+    localStorage.removeItem("fieldfare-auth-token");
     setAuthenticatedUserId(null);
+    setAuthToken(null);
     setMobileNumber("");
     setPendingOtp("");
     setOtpRequested(false);
@@ -144,6 +160,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       value={{
         isAuthenticated,
         authenticatedUserId,
+        authToken,
         mobileNumber,
         otpRequested,
         requestOtp,

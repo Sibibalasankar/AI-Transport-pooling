@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
+import LiveMarketPrices from "../components/LiveMarketPrices";
 import StatusPill from "../components/StatusPill";
 import { usePrototypeData } from "../data/PrototypeDataContext";
 import { useLanguage } from "../i18n/LanguageContext";
@@ -484,6 +485,8 @@ export default function DashboardPage() {
           )}
         </section>
       )}
+
+      <LiveMarketPrices />
 
       <div className="dashboard-grid">
         <section className="panel" aria-labelledby="next-trip-title">

@@ -3,7 +3,7 @@ import express, {
   type ErrorRequestHandler,
   type Request,
 } from "express";
-import { randomInt, randomUUID } from "node:crypto";
+import { createHmac, randomInt, randomUUID, timingSafeEqual } from "node:crypto";
 import type { Document } from "mongodb";
 import { connectToDatabase, closeDatabase } from "./db.js";
 import {
@@ -22,6 +22,17 @@ import {
   suggestTransportPrice,
   transcribeAudioWithAi,
 } from "./ai.js";
+import {
+  canTriggerManualRefresh,
+  getAvailableDistricts,
+  getAvailableMarkets,
+  getCommodityHistory,
+  getFarmerProductMarketPrices,
+  markManualRefreshTriggered,
+  startDailyMarketPriceScheduler,
+  stopDailyMarketPriceScheduler,
+  syncTamilNaduMarketPrices,
+} from "./marketPrices.js";
 import type {
   AiChatMessage,
   AppNotification,
@@ -341,6 +352,80 @@ function normalizePhone(phone: string): string {
   return phone.replace(/\D/g, "").slice(-10);
 }
 
+const TOKEN_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+const AUTH_SECRET =
+  process.env.AUTH_TOKEN_SECRET?.trim() || "fieldfare-dev-session-secret";
+
+interface AuthTokenPayload {
+  userId: string;
+  role: User["role"];
+  exp: number;
+}
+
+function issueAuthToken(user: Pick<User, "id" | "role">): string {
+  const payload: AuthTokenPayload = {
+    userId: user.id,
+    role: user.role,
+    exp: Date.now() + TOKEN_TTL_MS,
+  };
+  const encoded = Buffer.from(JSON.stringify(payload), "utf8").toString("base64url");
+  const sig = createHmac("sha256", AUTH_SECRET).update(encoded).digest("base64url");
+  return `${encoded}.${sig}`;
+}
+
+function verifyAuthToken(token: string): AuthTokenPayload | null {
+  const parts = token.split(".");
+  if (parts.length !== 2) return null;
+  const [encoded, providedSig] = parts;
+  const expectedSig = createHmac("sha256", AUTH_SECRET)
+    .update(encoded)
+    .digest("base64url");
+
+  const providedBuf = Buffer.from(providedSig);
+  const expectedBuf = Buffer.from(expectedSig);
+  if (
+    providedBuf.length !== expectedBuf.length ||
+    !timingSafeEqual(providedBuf, expectedBuf)
+  ) {
+    return null;
+  }
+
+  try {
+    const parsed = JSON.parse(
+      Buffer.from(encoded, "base64url").toString("utf8"),
+    ) as AuthTokenPayload;
+    if (!parsed?.userId || !parsed?.role || typeof parsed.exp !== "number") {
+      return null;
+    }
+    if (Date.now() > parsed.exp) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+function requireAuthenticatedFarmer(req: Request): AuthTokenPayload {
+  const authHeader = req.headers.authorization;
+  if (!authHeader || !authHeader.startsWith("Bearer ")) {
+    throw Object.assign(new Error("Authentication token is required."), {
+      status: 401,
+    });
+  }
+  const token = authHeader.slice("Bearer ".length).trim();
+  const payload = verifyAuthToken(token);
+  if (!payload) {
+    throw Object.assign(new Error("Invalid or expired authentication token."), {
+      status: 401,
+    });
+  }
+  if (payload.role !== "farmer") {
+    throw Object.assign(new Error("Only farmer accounts can access My Products market prices."), {
+      status: 403,
+    });
+  }
+  return payload;
+}
+
 app.get("/api/health", async (_req, res) => {
   const db = await connectToDatabase();
   await db.command({ ping: 1 });
@@ -397,11 +482,11 @@ app.post("/api/auth/register", async (req, res) => {
     await db
       .collection<StoredDocument>("farmers")
       .insertOne({ _id: id, ...farmer });
-    res.status(201).json({ user: farmer });
+    res.status(201).json({ user: farmer, token: issueAuthToken(farmer) });
     return;
   }
 
-  res.status(201).json({ user });
+  res.status(201).json({ user, token: issueAuthToken(user) });
 });
 
 app.post("/api/auth/login", async (req, res) => {
@@ -424,7 +509,7 @@ app.post("/api/auth/login", async (req, res) => {
     );
   }
 
-  res.json({ user: matchedUser });
+  res.json({ user: matchedUser, token: issueAuthToken(matchedUser) });
 });
 
 app.post("/api/auth/request-otp", async (req, res) => {
@@ -1876,6 +1961,73 @@ app.patch("/api/users/:id", async (req, res) => {
   res.json(await getDocument<User>("users", userId));
 });
 
+app.get("/api/market-prices/my-products", async (req, res) => {
+  const auth = requireAuthenticatedFarmer(req);
+  const db = await connectToDatabase();
+  const district =
+    typeof req.query.district === "string" ? req.query.district.trim() : undefined;
+  const market =
+    typeof req.query.market === "string" ? req.query.market.trim() : undefined;
+  res.json(
+    await getFarmerProductMarketPrices(db, auth.userId, { district, market }),
+  );
+});
+
+app.get("/api/market-prices/districts", async (_req, res) => {
+  const db = await connectToDatabase();
+  res.json({ districts: await getAvailableDistricts(db) });
+});
+
+app.get("/api/market-prices/markets", async (req, res) => {
+  const db = await connectToDatabase();
+  const district =
+    typeof req.query.district === "string" ? req.query.district.trim() : undefined;
+  res.json({ markets: await getAvailableMarkets(db, district || undefined) });
+});
+
+app.get("/api/market-prices/history", async (req, res) => {
+  const commodity =
+    typeof req.query.commodity === "string" ? req.query.commodity.trim() : "";
+  if (!commodity) {
+    throw Object.assign(new Error("commodity query parameter is required."), {
+      status: 400,
+    });
+  }
+  const district =
+    typeof req.query.district === "string" ? req.query.district.trim() : undefined;
+  const market =
+    typeof req.query.market === "string" ? req.query.market.trim() : undefined;
+  const db = await connectToDatabase();
+  res.json(await getCommodityHistory(db, { commodity, district, market }));
+});
+
+app.post("/api/market-prices/refresh", async (req, res) => {
+  requireAuthenticatedFarmer(req);
+  const rate = canTriggerManualRefresh();
+  if (!rate.allowed) {
+    res.setHeader("Retry-After", String(rate.retryAfterSeconds));
+    throw Object.assign(
+      new Error(
+        `Please wait ${rate.retryAfterSeconds}s before refreshing market prices again.`,
+      ),
+      { status: 429 },
+    );
+  }
+
+  markManualRefreshTriggered();
+  const db = await connectToDatabase();
+  const body = isRecord(req.body) ? req.body : {};
+  const district =
+    typeof body.district === "string" ? body.district.trim() : undefined;
+  const market =
+    typeof body.market === "string" ? body.market.trim() : undefined;
+  const result = await syncTamilNaduMarketPrices(db, {
+    district: district || undefined,
+    market: market || undefined,
+  });
+  res.json(result);
+});
+
 const errorHandler: ErrorRequestHandler = (error, _req, res, _next) => {
   const status =
     isRecord(error) && typeof error.status === "number" ? error.status : 500;
@@ -1898,6 +2050,7 @@ const server = app.listen(port, "0.0.0.0", () => {
 });
 
 async function shutdown(): Promise<void> {
+  stopDailyMarketPriceScheduler();
   server.close(async () => {
     await closeDatabase();
     process.exit(0);
@@ -1907,11 +2060,13 @@ async function shutdown(): Promise<void> {
 process.on("SIGINT", () => void shutdown());
 process.on("SIGTERM", () => void shutdown());
 
-void connectToDatabase().catch((error: unknown) => {
-  console.error(
-    "Failed to connect to MongoDB:",
-    error instanceof Error ? error.message : "Unknown connection error.",
-  );
-  process.exitCode = 1;
-  server.close(() => void closeDatabase());
-});
+void connectToDatabase()
+  .then((db) => startDailyMarketPriceScheduler(db))
+  .catch((error: unknown) => {
+    console.error(
+      "Failed to connect to MongoDB:",
+      error instanceof Error ? error.message : "Unknown connection error.",
+    );
+    process.exitCode = 1;
+    server.close(() => void closeDatabase());
+  });
