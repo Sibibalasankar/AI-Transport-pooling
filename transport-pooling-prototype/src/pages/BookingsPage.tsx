@@ -214,20 +214,20 @@ export default function BookingsPage() {
                     }}
                   >
                     {booking.paymentStatus === "paid"
-                      ? `Paid (${(booking.paymentMethod ?? "upi").toUpperCase()}) ✓`
-                      : "Payment pending"}
+                      ? `${t("bookings.paid")} (${(booking.paymentMethod ?? "upi").toUpperCase()}) ✓`
+                      : t("bookings.paymentPending")}
                   </span>
                 </div>
                 {booking.deliveryOtp &&
                   (booking.status === "accepted" || booking.status === "in_transit") && (
                     <div>
-                      <span className="detail-label">Delivery PIN</span>
+                      <span className="detail-label">{t("bookings.deliveryPin")}</span>
                       <strong style={{ letterSpacing: 2 }}>{booking.deliveryOtp}</strong>
                     </div>
                   )}
                 {booking.rating && (
                   <div>
-                    <span className="detail-label">Trip rating</span>
+                    <span className="detail-label">{t("bookings.tripRating")}</span>
                     <strong>{"★".repeat(booking.rating)} ({booking.rating}/5)</strong>
                   </div>
                 )}
@@ -302,7 +302,7 @@ export default function BookingsPage() {
                         setPayingBooking(booking);
                       }}
                     >
-                      Pay {formatMoney(booking.priceEstimate)}
+                      {t("bookings.pay")} {formatMoney(booking.priceEstimate)}
                     </button>
                   )}
                 {activeRole === "farmer" &&
@@ -317,7 +317,7 @@ export default function BookingsPage() {
                         setRatingBooking(booking);
                       }}
                     >
-                      Rate trip ★
+                      {t("bookings.rateTrip")}
                     </button>
                   )}
                 <button
@@ -325,7 +325,7 @@ export default function BookingsPage() {
                   type="button"
                   onClick={() => printReceipt(booking)}
                 >
-                  Receipt
+                  {t("bookings.receipt")}
                 </button>
               </div>
               {activeRole === "driver" && (
@@ -458,7 +458,7 @@ export default function BookingsPage() {
                   }
                 }}
               >
-                Confirm payment
+                {t("bookings.confirmPayment")}
               </button>
             </div>
           </div>
@@ -544,7 +544,7 @@ export default function BookingsPage() {
                   }
                 }}
               >
-                Submit rating
+                {t("bookings.submitRating")}
               </button>
             </div>
           </div>

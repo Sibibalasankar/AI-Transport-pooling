@@ -185,6 +185,15 @@ export const translations: Record<Language, Record<string, string>> = {
     "bookings.decline": "Decline",
     "bookings.markCompleted": "Mark completed",
     "bookings.cancelRequest": "Cancel request",
+    "bookings.pay": "Pay",
+    "bookings.paid": "Paid",
+    "bookings.paymentPending": "Payment pending",
+    "bookings.deliveryPin": "Delivery PIN",
+    "bookings.tripRating": "Trip rating",
+    "bookings.rateTrip": "Rate trip ★",
+    "bookings.receipt": "Receipt",
+    "bookings.confirmPayment": "Confirm payment",
+    "bookings.submitRating": "Submit rating",
 
     // Journeys & Vehicles
     "journeys.title": "My routes & space",
@@ -192,9 +201,14 @@ export const translations: Record<Language, Record<string, string>> = {
     "journeys.startTransit": "Start transit",
     "journeys.cancelRoute": "Cancel route",
     "journeys.markCompleted": "Mark completed",
+    "journeys.aiPooling": "✨ AI Multi-Stop Pooling Suggestions",
+    "journeys.optimizeRoutes": "Optimize routes",
+    "journeys.recurringDays": "Recurring days (optional, comma-separated)",
     "vehicles.farmerTitle": "Available vehicles",
     "vehicles.driverTitle": "My vehicles",
     "vehicles.add": "Add a vehicle",
+    "vehicles.rcLabel": "RC / Permit Number (auto-verifies)",
+    "vehicles.inTransitLocked": "In transit · editing & deletion locked",
 
     // Tracking
     "tracking.title": "Follow your delivery",
@@ -206,6 +220,19 @@ export const translations: Record<Language, Record<string, string>> = {
     "tracking.journeyDetails": "Journey details",
     "tracking.provider": "Transport provider",
     "tracking.advance": "Advance progress (+25%)",
+    "tracking.streamGps": "Stream Live GPS",
+    "tracking.stopGps": "Stop Live GPS",
+    "tracking.etaRisk": "✨ ETA Risk",
+
+    // AI Assistant
+    "ai.askFieldfare": "Ask Fieldfare",
+    "ai.title": "Fieldfare assistant",
+    "ai.subtitle": "AI transport assistant · EN / தமிழ்",
+    "ai.placeholder": "Ask about your transport...",
+    "ai.listening": "Listening… click stop when done",
+    "ai.transcribing": "Transcribing voice…",
+    "ai.disclaimer": "Conversations are saved to your Fieldfare history.",
+    "ai.confirmed": "Confirmed ✓",
 
     // Contacts & Notifications
     "contacts.title": "Contacts & chat",
@@ -428,6 +455,15 @@ export const translations: Record<Language, Record<string, string>> = {
     "bookings.decline": "நிராகரி",
     "bookings.markCompleted": "நிறைவடைந்ததாகக் குறி",
     "bookings.cancelRequest": "கோரிக்கையை ரத்து செய்",
+    "bookings.pay": "செலுத்து",
+    "bookings.paid": "செலுத்தப்பட்டது",
+    "bookings.paymentPending": "கட்டணம் நிலுவையில்",
+    "bookings.deliveryPin": "விநியோக PIN",
+    "bookings.tripRating": "பயண மதிப்பீடு",
+    "bookings.rateTrip": "மதிப்பிடு ★",
+    "bookings.receipt": "ரசீது",
+    "bookings.confirmPayment": "கட்டணத்தை உறுதி செய்",
+    "bookings.submitRating": "மதிப்பீட்டை சமர்ப்பி",
 
     // Journeys & Vehicles
     "journeys.title": "என் வழித்தடங்கள் & இடம்",
@@ -435,9 +471,14 @@ export const translations: Record<Language, Record<string, string>> = {
     "journeys.startTransit": "பயணம் தொடங்கு",
     "journeys.cancelRoute": "வழித்தடத்தை ரத்து செய்",
     "journeys.markCompleted": "நிறைவடைந்ததாகக் குறி",
+    "journeys.aiPooling": "✨ AI பல-நிறுத்த பகிர்வு பரிந்துரைகள்",
+    "journeys.optimizeRoutes": "வழித்தடத்தை மேம்படுத்து",
+    "journeys.recurringDays": "வாராந்திர நாட்கள் (விருப்பம், கமா பிரித்து)",
     "vehicles.farmerTitle": "கிடைக்கும் வாகனங்கள்",
     "vehicles.driverTitle": "என் வாகனங்கள்",
     "vehicles.add": "வாகனம் சேர்",
+    "vehicles.rcLabel": "RC / அனுமதி எண் (தானாக சரிபார்க்கும்)",
+    "vehicles.inTransitLocked": "பயணத்தில் உள்ளது · திருத்த / நீக்க முடியாது",
 
     // Tracking
     "tracking.title": "உங்கள் விநியோகத்தைக் கண்காணிக்கவும்",
@@ -449,6 +490,19 @@ export const translations: Record<Language, Record<string, string>> = {
     "tracking.journeyDetails": "பயண விவரங்கள்",
     "tracking.provider": "போக்குவரத்து வழங்குநர்",
     "tracking.advance": "முன்னேற்றத்தை நகர்த்து (+25%)",
+    "tracking.streamGps": "நேரடி GPS பகிர்",
+    "tracking.stopGps": "GPS நிறுத்து",
+    "tracking.etaRisk": "✨ வருகை அபாயம்",
+
+    // AI Assistant
+    "ai.askFieldfare": "Fieldfare உதவியாளர்",
+    "ai.title": "Fieldfare உதவியாளர்",
+    "ai.subtitle": "AI போக்குவரத்து உதவியாளர் · EN / தமிழ்",
+    "ai.placeholder": "உங்கள் போக்குவரத்து பற்றி கேளுங்கள்...",
+    "ai.listening": "கேட்கிறது… முடிந்ததும் நிறுத்தவும்",
+    "ai.transcribing": "குரல் உரையாக மாற்றப்படுகிறது…",
+    "ai.disclaimer": "உரையாடல்கள் உங்கள் Fieldfare வரலாற்றில் சேமிக்கப்படும்.",
+    "ai.confirmed": "உறுதி செய்யப்பட்டது ✓",
 
     // Contacts & Notifications
     "contacts.title": "தொடர்புகள் & உரையாடல்",

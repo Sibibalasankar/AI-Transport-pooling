@@ -176,6 +176,7 @@ export async function suggestTransportPrice(
     destination: string;
     cargoCategory: CargoCategory;
     weightKg: number;
+    lang?: "en" | "ta";
   },
 ): Promise<{
   recommendedPrice: number;
@@ -224,7 +225,10 @@ export async function suggestTransportPrice(
     minPrice,
     maxPrice,
     estimatedDistanceKm,
-    reasoning: `Based on ~${estimatedDistanceKm} km route, ${input.weightKg} kg ${input.cargoCategory}, and pooled vehicle rates.`,
+    reasoning:
+      input.lang === "ta"
+        ? `சுமார் ${estimatedDistanceKm} கி.மீ தூரம், ${input.weightKg} கிலோ எடை மற்றும் பகிர்வு வாகன கட்டணத்தின் அடிப்படையில்.`
+        : `Based on ~${estimatedDistanceKm} km route, ${input.weightKg} kg ${input.cargoCategory}, and pooled vehicle rates.`,
   };
 }
 
@@ -355,7 +359,7 @@ export async function answerWithRag(
         "Use ONLY the retrieved database context and domainRules below. Never invent routes, prices, drivers, or statuses.",
         "If the user asks an off-topic question (such as general coding, Python, math, or unrelated trivia), politely decline and explain that you only assist with Fieldfare agricultural transport pooling (routes, loads, bookings, pricing, vehicles, and tracking).",
         "Format `text` to be easy to scan: start with a short 1-line summary, then list each item on its own line starting with '• ' (use '\\n' between lines). Avoid long raw paragraphs.",
-        "If the user explicitly asks to post/create a new load (e.g. 'Post 300 kg tomatoes from Thanjavur to Chennai') or book an open journey from chat, include `draftAction` in the JSON: for a load, `{ type: 'create_load', label: 'Confirm & Post Load', summary: '...', payload: { pickup, destination, cargoLabel, cargoCategory ('vegetables'|'grains'|'fruit'|'mixed'), weightKg, budget, requestedDate (YYYY-MM-DD) } }`; for a booking, `{ type: 'create_booking', label: 'Confirm Booking', summary: '...', payload: { journeyId, weightKg, cargoLabel } }`.",
+        `If the user explicitly asks to post/create a new load (e.g. 'Post 300 kg tomatoes from Thanjavur to Chennai') or book an open journey from chat, include \`draftAction\` in the JSON (with \`label\` and \`summary\` in ${lang === "ta" ? "Tamil (தமிழ்)" : "English"}): for a load, \`{ type: 'create_load', label: '...', summary: '...', payload: { pickup, destination, cargoLabel, cargoCategory ('vegetables'|'grains'|'fruit'|'mixed'), weightKg, budget, requestedDate (YYYY-MM-DD) } }\`; for a booking, \`{ type: 'create_booking', label: '...', summary: '...', payload: { journeyId, weightKg, cargoLabel } }\`.`,
         "Return valid JSON with keys: text (string), actionPath (optional string: '/', '/find-transport', '/loads', '/bookings', '/tracking', '/provider/journeys', '/vehicles', '/contacts', '/profile'), actionLabel (optional string), draftAction (optional object).",
         `Retrieved Context: ${JSON.stringify(ragContext)}`,
       ].join("\n");
@@ -550,6 +554,7 @@ export async function answerWithRag(
 export async function inspectPhotoWithAi(input: {
   imageDataUrl: string;
   kind: "vehicle" | "produce";
+  lang?: "en" | "ta";
 }): Promise<{
   vehicleType?: string;
   cargoCategory?: CargoCategory;
@@ -566,10 +571,14 @@ export async function inspectPhotoWithAi(input: {
     try {
       const controller = new AbortController();
       const timeout = setTimeout(() => controller.abort(), 10_000);
+      const langNote =
+        input.lang === "ta"
+          ? " Write `summary` in Tamil (தமிழ்)."
+          : "";
       const prompt =
         input.kind === "vehicle"
-          ? 'Analyze this transport vehicle photo. Return JSON with keys: vehicleType (one of "Covered mini truck", "Open goods vehicle", "Refrigerated van", "Small cargo auto"), cargoCategory (one of "vegetables", "grains", "fruit", "mixed"), features (array of short strings like "Covered cargo", "Easy loading", "Temperature controlled"), summary (1 short sentence).'
-          : 'Analyze this agricultural produce photo. Return JSON with keys: cargoLabel (short produce name), cargoCategory (one of "vegetables", "grains", "fruit", "mixed"), summary (1 short sentence).';
+          ? `Analyze this transport vehicle photo. Return JSON with keys: vehicleType (one of "Covered mini truck", "Open goods vehicle", "Refrigerated van", "Small cargo auto"), cargoCategory (one of "vegetables", "grains", "fruit", "mixed"), features (array of short strings like "Covered cargo", "Easy loading", "Temperature controlled"), summary (1 short sentence).${langNote}`
+          : `Analyze this agricultural produce photo. Return JSON with keys: cargoLabel (short produce name), cargoCategory (one of "vegetables", "grains", "fruit", "mixed"), summary (1 short sentence).${langNote}`;
 
       const response = await fetch(
         `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`,
@@ -634,12 +643,18 @@ export async function inspectPhotoWithAi(input: {
         vehicleType: "Covered mini truck",
         cargoCategory: "vegetables",
         features: ["Covered cargo", "Easy loading"],
-        summary: "Detected transport vehicle suitable for covered agricultural loads.",
+        summary:
+          input.lang === "ta"
+            ? "மூடிய வேளாண் சுமைகளுக்கு ஏற்ற போக்குவரத்து வாகனம் கண்டறியப்பட்டது."
+            : "Detected transport vehicle suitable for covered agricultural loads.",
       }
     : {
         cargoLabel: "Fresh produce",
         cargoCategory: "vegetables",
-        summary: "Detected agricultural produce ready for transport.",
+        summary:
+          input.lang === "ta"
+            ? "போக்குவரத்திற்கு தயாரான வேளாண் விளைபொருள் கண்டறியப்பட்டது."
+            : "Detected agricultural produce ready for transport.",
       };
 }
 
@@ -829,7 +844,10 @@ export interface DelayAlert {
   reason: string;
 }
 
-export async function checkDelayRisks(db: Db): Promise<{ alerts: DelayAlert[] }> {
+export async function checkDelayRisks(
+  db: Db,
+  lang: "en" | "ta" = "en",
+): Promise<{ alerts: DelayAlert[] }> {
   const [bookings, journeys, loads, trackingUpdates] = await Promise.all([
     db
       .collection<StoredDocument>("bookings")
@@ -862,21 +880,33 @@ export async function checkDelayRisks(db: Db): Promise<{ alerts: DelayAlert[] }>
     const cargoLabel = l?.cargoLabel ?? `${b.weightKg} kg cargo`;
 
     let riskLevel: "low" | "medium" | "high" = "low";
-    let reason = "On schedule based on current route progress.";
+    let reason =
+      lang === "ta"
+        ? "தற்போதைய வழித்தட முன்னேற்றத்தின் அடிப்படையில் சரியான நேரத்தில் உள்ளது."
+        : "On schedule based on current route progress.";
 
     if (!t) {
       riskLevel = "medium";
-      reason = "Trip is in transit without a recent location checkpoint.";
+      reason =
+        lang === "ta"
+          ? "பயணத்தில் உள்ளது; சமீபத்திய இடப் புதுப்பிப்பு இன்னும் இல்லை."
+          : "Trip is in transit without a recent location checkpoint.";
     } else if (progress < 35) {
       riskLevel = "medium";
-      reason = `Early stage (${progress}%) — monitor highway traffic near ${t.currentArea}.`;
+      reason =
+        lang === "ta"
+          ? `தொடக்க நிலை (${progress}%) — ${t.currentArea} அருகே போக்குவரத்தைக் கவனிக்கவும்.`
+          : `Early stage (${progress}%) — monitor highway traffic near ${t.currentArea}.`;
     }
 
     if (j?.arrivalAt) {
       const arrivalMs = new Date(j.arrivalAt).getTime();
       if (!Number.isNaN(arrivalMs) && Date.now() > arrivalMs && progress < 95) {
         riskLevel = "high";
-        reason = `Past scheduled arrival window with ${100 - progress}% remaining.`;
+        reason =
+          lang === "ta"
+            ? `திட்டமிட்ட வருகை நேரத்தைத் தாண்டியது; இன்னும் ${100 - progress}% மீதமுள்ளது.`
+            : `Past scheduled arrival window with ${100 - progress}% remaining.`;
       }
     }
 
