@@ -163,36 +163,38 @@ function AppLayout() {
               </NavLink>
             ))}
           </nav>
-          <div className="sidebar-help">
-            <span className="help-mark" aria-hidden="true">
-              ?
-            </span>
-            <strong>{t("sidebar.needHand")}</strong>
-            <span>{t("sidebar.supportCopy")}</span>
+          <div className="sidebar-bottom">
+            <div className="sidebar-help">
+              <span className="help-mark" aria-hidden="true">
+                ?
+              </span>
+              <strong>{t("sidebar.needHand")}</strong>
+              <span>{t("sidebar.supportCopy")}</span>
+            </div>
+            <div className="apk-sidebar-card">
+              <span className="apk-badge">{t("apk.badge")}</span>
+              <strong>{t("apk.hookTitle")}</strong>
+              <span>{t("apk.miniCopy")}</span>
+              <a
+                className="apk-download-btn"
+                download="Fieldfare.apk"
+                href="https://github.com/Sibibalasankar/AI-Transport-pooling/releases/latest/download/Fieldfare.apk"
+                rel="noopener noreferrer"
+              >
+                {t("apk.downloadBtn")}
+              </a>
+            </div>
+            <p className="sidebar-version">
+              Fieldfare · v0.1 ·{" "}
+              <NavLink
+                onClick={() => setMobileMenuOpen(false)}
+                style={{ color: "inherit", textDecoration: "underline" }}
+                to="/docs"
+              >
+                Docs
+              </NavLink>
+            </p>
           </div>
-          <div className="apk-sidebar-card">
-            <span className="apk-badge">{t("apk.badge")}</span>
-            <strong>{t("apk.hookTitle")}</strong>
-            <span>{t("apk.miniCopy")}</span>
-            <a
-              className="apk-download-btn"
-              download="Fieldfare.apk"
-              href="https://github.com/Sibibalasankar/AI-Transport-pooling/releases/latest/download/Fieldfare.apk"
-              rel="noopener noreferrer"
-            >
-              {t("apk.downloadBtn")}
-            </a>
-          </div>
-          <p className="sidebar-version">
-            Fieldfare · v0.1 ·{" "}
-            <NavLink
-              onClick={() => setMobileMenuOpen(false)}
-              style={{ color: "inherit", textDecoration: "underline" }}
-              to="/docs"
-            >
-              Docs
-            </NavLink>
-          </p>
         </aside>
 
         <main className="app-content">
@@ -218,11 +220,11 @@ function AppLayout() {
               <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>
           </Suspense>
+          <footer className="app-footer">
+            {t("footer.connected")}
+          </footer>
         </main>
       </div>
-      <footer className="app-footer">
-        {t("footer.connected")}
-      </footer>
       <AssistantChat />
     </>
   );
