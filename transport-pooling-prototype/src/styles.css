@@ -38,6 +38,9 @@ button {
 
 .topbar {
   height: 74px;
+  position: sticky;
+  top: 0;
+  z-index: 1000;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1570,10 +1573,10 @@ dialog::backdrop {
 }
 
 .apk-sidebar-card {
-  margin-top: 12px;
-  padding: 13px;
+  margin-top: 0;
+  padding: 10px 12px;
   display: grid;
-  gap: 6px;
+  gap: 4px;
   background: linear-gradient(145deg, #f2f7ef 0%, #e8f1e4 100%);
   border: 1px solid #d7e4d3;
   border-radius: 12px;
@@ -1669,19 +1672,27 @@ dialog::backdrop {
 .workspace {
   display: grid;
   grid-template-columns: 235px minmax(0, 1fr);
-  min-height: calc(100vh - 74px);
+  height: calc(100dvh - 74px);
+  overflow: hidden;
 }
 
 .sidebar {
   display: flex;
   flex-direction: column;
-  padding: 28px 15px 20px;
+  height: 100%;
+  padding: 18px 14px 14px;
   background: #fff;
   border-right: 1px solid var(--line);
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+
+.sidebar::-webkit-scrollbar {
+  display: none;
 }
 
 .sidebar-label {
-  margin: 0 0 12px 12px;
+  margin: 0 0 8px 12px;
   color: #929a91;
   font-size: 10px;
   font-weight: 800;
@@ -1690,12 +1701,12 @@ dialog::backdrop {
 
 .side-nav {
   display: grid;
-  gap: 4px;
+  gap: 2px;
 }
 
 .side-link {
   display: flex;
-  min-height: 43px;
+  min-height: 38px;
   align-items: center;
   gap: 11px;
   padding: 0 12px;
@@ -1732,18 +1743,26 @@ dialog::backdrop {
   color: var(--green);
 }
 
+.sidebar-bottom {
+  margin-top: auto;
+  padding-top: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
 .sidebar-help {
   display: grid;
   grid-template-columns: 27px 1fr;
-  gap: 5px 9px;
-  margin: auto 3px 18px;
-  padding: 14px 12px;
+  gap: 3px 9px;
+  margin: 0;
+  padding: 10px 11px;
   color: #58665c;
   background: #f4f6f1;
   border: 1px solid #e8ebe4;
   border-radius: 11px;
   font-size: 11px;
-  line-height: 1.5;
+  line-height: 1.4;
 }
 
 .help-mark {
@@ -1776,15 +1795,27 @@ dialog::backdrop {
 
 .app-content {
   min-width: 0;
+  height: 100%;
+  overflow-y: auto;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+  display: flex;
+  flex-direction: column;
   padding: 1px 0;
+}
+
+.app-content::-webkit-scrollbar {
+  display: none;
 }
 
 .app-content .page {
   width: min(1120px, calc(100% - 64px));
   padding-top: 37px;
+  flex: 1 0 auto;
 }
 
 .app-footer {
+  margin-top: auto;
   padding: 15px 24px;
   color: #929a91;
   background: var(--white);
@@ -2727,7 +2758,8 @@ dialog::backdrop {
 
   .workspace {
     grid-template-columns: 1fr;
-    min-height: calc(100vh - 63px);
+    height: calc(100dvh - 63px);
+    overflow: hidden;
   }
 
   .sidebar {
@@ -2735,12 +2767,14 @@ dialog::backdrop {
     top: 63px;
     left: 0;
     bottom: 0;
+    height: auto;
     z-index: 1050;
     width: min(275px, 82vw);
-    padding: 20px 14px;
+    padding: 14px 12px;
     background: var(--white);
     border-right: 1px solid var(--line);
     overflow-y: auto;
+    scrollbar-width: none;
     transform: translateX(-105%);
     transition: transform 220ms ease;
   }
