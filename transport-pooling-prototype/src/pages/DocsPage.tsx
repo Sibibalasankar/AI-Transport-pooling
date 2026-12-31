@@ -2,6 +2,7 @@ import { useMemo, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import aiPlanRaw from "../../AI_INTEGRATION_PLAN.md?raw";
 import { useAuth } from "../auth/AuthContext";
+import BrandMark from "../components/BrandMark";
 
 interface TocItem {
   id: string;
@@ -266,8 +267,9 @@ export default function DocsPage() {
     <div className={isAuthenticated ? "page docs-page" : "landing-page docs-public-page"}>
       {!isAuthenticated && (
         <header className="landing-header">
-          <Link className="brand" to="/">
-            Fieldfare Docs
+          <Link className="brand" to="/" aria-label="Fieldfare home">
+            <BrandMark />
+            <span className="brand-docs-pill">Docs</span>
           </Link>
           <nav className="landing-nav" aria-label="Docs navigation">
             <Link to="/">Home</Link>

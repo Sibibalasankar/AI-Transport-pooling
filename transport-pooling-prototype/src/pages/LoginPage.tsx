@@ -1,30 +1,9 @@
 import { useState, type FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "../auth/AuthContext";
+import BrandMark from "../components/BrandMark";
 import LanguageToggle from "../components/LanguageToggle";
 import { useLanguage } from "../i18n/LanguageContext";
-
-function BrandMark() {
-  return (
-    <span className="brand-mark" aria-hidden="true">
-      <svg viewBox="0 0 24 24" fill="none">
-        <path
-          d="M19.5 4.5c-7.7.2-12.4 2.8-12.4 8.1a4.9 4.9 0 0 0 4.8 4.8c5.4 0 7.4-5.3 7.6-12.9Z"
-          stroke="currentColor"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          strokeWidth="1.8"
-        />
-        <path
-          d="M4.5 20c2.4-4.9 5.5-7.9 10.1-10.5"
-          stroke="currentColor"
-          strokeLinecap="round"
-          strokeWidth="1.8"
-        />
-      </svg>
-    </span>
-  );
-}
 
 export default function LoginPage() {
   const navigate = useNavigate();
@@ -107,8 +86,7 @@ export default function LoginPage() {
     <main className="auth-page">
       <section className="auth-story">
         <a className="brand" href="/" aria-label="Fieldfare home">
-          <BrandMark />
-          Fieldfare
+          <BrandMark variant="pill" />
         </a>
         <div className="auth-story-copy">
           <p className="eyebrow">Good journeys, shared</p>

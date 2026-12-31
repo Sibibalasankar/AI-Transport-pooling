@@ -9,6 +9,7 @@ import {
 import { useAuth } from "./auth/AuthContext";
 import { usePrototypeData } from "./data/PrototypeDataContext";
 import PageLoading from "./components/PageLoading";
+import BrandMark from "./components/BrandMark";
 import AssistantChat from "./components/AssistantChat";
 import NotificationBell from "./components/NotificationBell";
 import ProfileMenu from "./components/ProfileMenu";
@@ -49,28 +50,6 @@ const driverNavigation = [
   { to: "/contacts", key: "nav.contacts", icon: "✉" },
   { to: "/profile", key: "nav.profile", icon: "◉" },
 ];
-
-function BrandMark() {
-  return (
-    <span className="brand-mark" aria-hidden="true">
-      <svg viewBox="0 0 24 24" fill="none">
-        <path
-          d="M19.5 4.5c-7.7.2-12.4 2.8-12.4 8.1a4.9 4.9 0 0 0 4.8 4.8c5.4 0 7.4-5.3 7.6-12.9Z"
-          stroke="currentColor"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          strokeWidth="1.8"
-        />
-        <path
-          d="M4.5 20c2.4-4.9 5.5-7.9 10.1-10.5"
-          stroke="currentColor"
-          strokeLinecap="round"
-          strokeWidth="1.8"
-        />
-      </svg>
-    </span>
-  );
-}
 
 function AppLayout() {
   const { activeRole } = usePrototypeData();
@@ -126,7 +105,6 @@ function AppLayout() {
           </button>
           <NavLink className="brand" to="/" aria-label="Fieldfare home">
             <BrandMark />
-            {t("brand.name")}
           </NavLink>
         </div>
         <div className="topbar-account">

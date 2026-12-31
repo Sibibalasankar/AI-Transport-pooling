@@ -1,4 +1,27 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <rect width="64" height="64" rx="16" fill="#234d30" />
-  <path d="M20 18h24v7H28v6h13v7H28v10h-8V18z" fill="#f7f7f1" />
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <clipPath id="ff-fav-clip">
+      <rect width="64" height="64" rx="15" />
+    </clipPath>
+    <linearGradient id="ff-fav-sky" x1="32" y1="0" x2="32" y2="38" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1b4d31" />
+      <stop offset="100%" stop-color="#2e7a4f" />
+    </linearGradient>
+    <linearGradient id="ff-fav-field" x1="0" y1="28" x2="64" y2="64" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#65b874" />
+      <stop offset="100%" stop-color="#2c7548" />
+    </linearGradient>
+  </defs>
+  <g clip-path="url(#ff-fav-clip)">
+    <rect width="64" height="64" fill="url(#ff-fav-sky)" />
+    <circle cx="32" cy="21" r="8.5" fill="#f3e5a6" />
+    <path d="M-2 36C12 24 27 25 40 31C50 36 58 31 66 26V66H-2V36Z" fill="#3e8f5b" />
+    <path d="M-2 30C15 26 27 33 42 37C52 40 59 37 66 34V66H-2V30Z" fill="url(#ff-fav-field)" />
+    <path d="M-2 41C10 38 19 41 25 45" stroke="#dff4df" stroke-opacity="0.65" stroke-width="2.1" stroke-linecap="round" />
+    <path d="M-2 50C8 47 16 49 22 52" stroke="#dff4df" stroke-opacity="0.5" stroke-width="2" stroke-linecap="round" />
+    <path d="M41 43C49 41 57 42 66 40" stroke="#dff4df" stroke-opacity="0.55" stroke-width="2" stroke-linecap="round" />
+    <path d="M44 52C52 50 59 50 66 48" stroke="#dff4df" stroke-opacity="0.4" stroke-width="2" stroke-linecap="round" />
+    <path d="M30.2 30.5C31.6 34.4 29.8 39 24.8 45.2C19.6 51.6 17.5 57.6 17 65H47C46 57.2 41.2 51 37.6 45C34.4 39.6 34 34.8 32.8 30.5H30.2Z" fill="#f7f9f4" />
+    <path d="M31.6 32.5C32.4 36.2 31.1 40.4 30.1 44.5C28.8 49.8 31.4 55.8 32.2 62.5" stroke="#1f5938" stroke-width="2.2" stroke-linecap="round" stroke-dasharray="4.5 4.2" />
+  </g>
 </svg>
