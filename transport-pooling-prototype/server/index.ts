@@ -575,6 +575,7 @@ app.post("/api/ai/suggest-price", async (req, res) => {
     destination: requiredString(body, "destination"),
     cargoCategory: requiredCategory(body.cargoCategory ?? "vegetables"),
     weightKg: requiredNumber(body, "weightKg", 1),
+    lang: body.lang === "ta" ? "ta" : "en",
   });
   res.json(suggestion);
 });
@@ -652,7 +653,8 @@ app.post("/api/ai/inspect-photo", async (req, res) => {
   const body = objectBody(req);
   const imageDataUrl = requiredString(body, "imageDataUrl", 1_500_000);
   const kind = body.kind === "produce" ? "produce" : "vehicle";
-  res.json(await inspectPhotoWithAi({ imageDataUrl, kind }));
+  const lang = body.lang === "ta" ? "ta" : "en";
+  res.json(await inspectPhotoWithAi({ imageDataUrl, kind, lang }));
 });
 
 app.post("/api/ai/pooling-plan", async (req, res) => {
@@ -682,15 +684,16 @@ app.get("/api/ai/insights", async (req, res) => {
   res.json(result);
 });
 
-app.get("/api/ai/delay-alerts", async (_req, res) => {
-  const cacheKey = "ai:delay-alerts";
+app.get("/api/ai/delay-alerts", async (req, res) => {
+  const lang = req.query.lang === "ta" ? "ta" : "en";
+  const cacheKey = `ai:delay-alerts:${lang}`;
   const cached = await redisGetJson<unknown>(cacheKey);
   if (cached) {
     res.json(cached);
     return;
   }
   const db = await connectToDatabase();
-  const result = await checkDelayRisks(db);
+  const result = await checkDelayRisks(db, lang);
   await redisSetJson(cacheKey, result, 30);
   res.json(result);
 });

@@ -80,6 +80,11 @@ export default function AssistantWidget() {
   const { lang } = useMobileLanguage();
   const [isOpen, setIsOpen] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
+  const [liveTalkOpen, setLiveTalkOpen] = useState(false);
+  const [liveMicMuted, setLiveMicMuted] = useState(false);
+  const [livePhase, setLivePhase] = useState<'listening' | 'thinking' | 'speaking'>('listening');
+  const [liveSubtitle, setLiveSubtitle] = useState('');
+  const [liveInput, setLiveInput] = useState('');
   const [question, setQuestion] = useState('');
   const [activeConvId, setActiveConvId] = useState('');
   const [isThinking, setIsThinking] = useState(false);
@@ -87,7 +92,44 @@ export default function AssistantWidget() {
   const [pendingUserMsg, setPendingUserMsg] = useState<string | null>(null);
   const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
   const dotAnim = useRef(new Animated.Value(0)).current;
+  const orbPulse = useRef(new Animated.Value(1)).current;
+  const orbRing = useRef(new Animated.Value(0)).current;
   const nextId = useRef(1);
+
+  useEffect(() => {
+    if (!liveTalkOpen) {
+      orbPulse.setValue(1);
+      orbRing.setValue(0);
+      return;
+    }
+    const pulseLoop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(orbPulse, {
+          toValue: 1.09,
+          duration: livePhase === 'speaking' ? 600 : 1200,
+          useNativeDriver: true,
+        }),
+        Animated.timing(orbPulse, {
+          toValue: 1,
+          duration: livePhase === 'speaking' ? 600 : 1200,
+          useNativeDriver: true,
+        }),
+      ]),
+    );
+    const ringLoop = Animated.loop(
+      Animated.timing(orbRing, {
+        toValue: 1,
+        duration: livePhase === 'speaking' ? 1100 : 1900,
+        useNativeDriver: true,
+      }),
+    );
+    pulseLoop.start();
+    ringLoop.start();
+    return () => {
+      pulseLoop.stop();
+      ringLoop.stop();
+    };
+  }, [liveTalkOpen, livePhase, orbPulse, orbRing]);
 
   useEffect(() => {
     if (!isThinking) {
@@ -253,7 +295,31 @@ export default function AssistantWidget() {
                 </View>
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
                   <Pressable
-                    onPress={() => setShowHistory((v) => !v)}
+                    onPress={() => {
+                      setShowHistory(false);
+                      setLiveTalkOpen((v) => !v);
+                      setLivePhase('listening');
+                    }}
+                    style={[
+                      styles.closeButton,
+                      liveTalkOpen && { backgroundColor: colors.white },
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.closeText,
+                        { fontSize: 12 },
+                        liveTalkOpen && { color: colors.greenDark },
+                      ]}
+                    >
+                      〰
+                    </Text>
+                  </Pressable>
+                  <Pressable
+                    onPress={() => {
+                      setLiveTalkOpen(false);
+                      setShowHistory((v) => !v);
+                    }}
                     style={styles.closeButton}
                   >
                     <Text style={[styles.closeText, { fontSize: 11 }]}>
@@ -280,7 +346,133 @@ export default function AssistantWidget() {
                 </View>
               </View>
 
-              {showHistory ? (
+              {liveTalkOpen ? (
+                <View style={styles.liveContainer}>
+                  <View style={styles.liveBadge}>
+                    <Text style={styles.liveBadgeText}>
+                      {lang === 'ta' ? 'தமிழ் நேரடி உரையாடல்' : 'Live Voice · EN / தமிழ்'}
+                    </Text>
+                  </View>
+
+                  <View style={styles.orbStage}>
+                    <Animated.View
+                      style={[
+                        styles.orbRing,
+                        {
+                          opacity: orbRing.interpolate({
+                            inputRange: [0, 1],
+                            outputRange: [0.65, 0],
+                          }),
+                          transform: [
+                            {
+                              scale: orbRing.interpolate({
+                                inputRange: [0, 1],
+                                outputRange: [0.95, 1.45],
+                              }),
+                            },
+                          ],
+                        },
+                      ]}
+                    />
+                    <Animated.View
+                      style={[
+                        styles.orbCore,
+                        livePhase === 'speaking' && styles.orbCoreSpeaking,
+                        { transform: [{ scale: orbPulse }] },
+                      ]}
+                    >
+                      <View style={styles.orbWaveRow}>
+                        {[20, 34, 46, 36, 22].map((h, i) => (
+                          <View
+                            key={i}
+                            style={[
+                              styles.orbWaveBar,
+                              { height: h },
+                              livePhase === 'speaking' && { backgroundColor: '#ffffff' },
+                            ]}
+                          />
+                        ))}
+                      </View>
+                    </Animated.View>
+                  </View>
+
+                  <Text style={styles.liveStatusText}>
+                    {liveMicMuted
+                      ? lang === 'ta'
+                        ? 'மைக் ஒலியடக்கப்பட்டது'
+                        : 'Mic muted'
+                      : livePhase === 'thinking'
+                        ? lang === 'ta'
+                          ? 'பதில் தயாராகிறது…'
+                          : 'Thinking…'
+                        : livePhase === 'speaking'
+                          ? lang === 'ta'
+                            ? 'பேசுகிறது…'
+                            : 'Speaking…'
+                          : lang === 'ta'
+                            ? 'கேட்கிறது… கேளுங்கள்'
+                            : 'Listening…'}
+                  </Text>
+
+                  <View style={styles.liveBottomArea}>
+                    {liveSubtitle ? (
+                      <View style={styles.liveSubtitleCard}>
+                        <Text style={styles.liveSubtitleText}>{liveSubtitle}</Text>
+                      </View>
+                    ) : null}
+
+                    <View style={styles.livePromptRow}>
+                      <TextInput
+                        onChangeText={setLiveInput}
+                        placeholder={
+                          lang === 'ta'
+                            ? 'தமிழ் / English-ல் கேளுங்கள்...'
+                            : 'Ask in English or தமிழ்...'
+                        }
+                        placeholderTextColor={colors.muted}
+                        returnKeyType="send"
+                        style={styles.liveInput}
+                        value={liveInput}
+                        onSubmitEditing={async () => {
+                          const q = liveInput.trim();
+                          if (!q) return;
+                          setLiveInput('');
+                          setLivePhase('thinking');
+                          try {
+                            const convId = activeConvId || `chat-${Date.now()}`;
+                            const reply = await aiChat(q, lang, convId);
+                            if (reply.conversationId) setActiveConvId(reply.conversationId);
+                            setLiveSubtitle(reply.text);
+                            setLivePhase('speaking');
+                            setTimeout(() => setLivePhase('listening'), 2600);
+                          } catch {
+                            setLivePhase('listening');
+                          }
+                        }}
+                      />
+                      <Pressable
+                        onPress={() => setLiveMicMuted((m) => !m)}
+                        style={[
+                          styles.liveCircleBtn,
+                          liveMicMuted && { backgroundColor: '#e5e7eb' },
+                        ]}
+                      >
+                        <Text style={{ fontSize: 15 }}>
+                          {liveMicMuted ? '🔇' : '🎙️'}
+                        </Text>
+                      </Pressable>
+                      <Pressable
+                        onPress={() => setLiveTalkOpen(false)}
+                        style={[styles.liveCircleBtn, { backgroundColor: '#fde8e4' }]}
+                      >
+                        <Text style={{ fontSize: 18, color: '#b42318', fontWeight: '700' }}>
+                          ×
+                        </Text>
+                      </Pressable>
+                    </View>
+                  </View>
+                </View>
+              ) : showHistory ? (
                 <ScrollView
                   contentContainerStyle={styles.messages}
                   style={styles.messagesContainer}
@@ -698,5 +890,106 @@ const styles = StyleSheet.create({
     color: colors.muted,
     fontSize: 9,
     textAlign: 'center',
+  },
+  liveContainer: {
+    flex: 1,
+    padding: 18,
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: '#f6faf5',
+  },
+  liveBadge: {
+    paddingHorizontal: 12,
+    paddingVertical: 5,
+    borderRadius: 999,
+    backgroundColor: '#e6f2e5',
+  },
+  liveBadgeText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: colors.greenDark,
+  },
+  orbStage: {
+    width: 170,
+    height: 170,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  orbRing: {
+    position: 'absolute',
+    width: 140,
+    height: 140,
+    borderRadius: 70,
+    borderWidth: 2,
+    borderColor: colors.green,
+  },
+  orbCore: {
+    width: 132,
+    height: 132,
+    borderRadius: 66,
+    backgroundColor: '#cde7cb',
+    borderWidth: 2,
+    borderColor: '#ffffff',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  orbCoreSpeaking: {
+    backgroundColor: colors.greenDark,
+  },
+  orbWaveRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  orbWaveBar: {
+    width: 6,
+    borderRadius: 3,
+    backgroundColor: colors.greenDark,
+  },
+  liveStatusText: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: colors.ink,
+  },
+  liveBottomArea: {
+    width: '100%',
+    gap: 10,
+  },
+  liveSubtitleCard: {
+    backgroundColor: 'rgba(23, 36, 26, 0.9)',
+    borderRadius: 14,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+  },
+  liveSubtitleText: {
+    color: '#ffffff',
+    fontSize: 13,
+    lineHeight: 19,
+  },
+  livePromptRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  liveInput: {
+    flex: 1,
+    height: 44,
+    borderRadius: 22,
+    borderWidth: 1,
+    borderColor: '#d3ded1',
+    backgroundColor: '#ffffff',
+    paddingHorizontal: 14,
+    fontSize: 13,
+    color: colors.ink,
+  },
+  liveCircleBtn: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    borderWidth: 1,
+    borderColor: '#d3ded1',
+    backgroundColor: '#ffffff',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
 });

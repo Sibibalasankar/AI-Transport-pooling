@@ -322,7 +322,7 @@ export default function VehiclesPage() {
               </div>
             </div>
             <div className="field">
-              <label htmlFor="vehicle-rc">RC / Permit Number (auto-verifies)</label>
+              <label htmlFor="vehicle-rc">{t("vehicles.rcLabel")}</label>
               <input
                 defaultValue={editingVehicle?.rcNumber ?? ""}
                 id="vehicle-rc"
@@ -413,7 +413,7 @@ export default function VehiclesPage() {
                   (j) => j.vehicleId === vehicle.id && j.status === "in_transit",
                 ) ? (
                   <p className="muted-copy" style={{ margin: "8px 0 0", fontSize: 12.5 }}>
-                    In transit · editing &amp; deletion locked
+                    {t("vehicles.inTransitLocked")}
                   </p>
                 ) : (
                   <div className="role-action-row">
